@@ -5,11 +5,14 @@ import {
   ChevronUp,
   Clock,
   Download,
+  FileText,
   Lock,
   Printer,
   RefreshCw,
   ShieldAlert,
 } from 'lucide-react';
+import { InstitutionalPrintReport } from './InstitutionalPrintReport';
+import { PrintPreviewModal } from './PrintPreviewModal';
 import {
   COURSES,
   getSubjectsForCourse,
@@ -70,6 +73,7 @@ export const ConsolidadoView: React.FC<ConsolidadoViewProps> = ({
   onSyncData,
 }) => {
   const [expandedStudentId, setExpandedStudentId] = useState<string | null>(null);
+  const [isPrintPreviewOpen, setIsPrintPreviewOpen] = useState(false);
 
   const hasAccess = canAccessConsolidado(session.role);
 
@@ -85,9 +89,7 @@ export const ConsolidadoView: React.FC<ConsolidadoViewProps> = ({
   );
 
   const courseTutor = useMemo(() => {
-    return teachers.find(
-      (t) => t.defaultRole === 'tutor' && t.tutorCourseId === effectiveCourseId
-    );
+    return teachers.find((t) => t.tutorCourseId === effectiveCourseId);
   }, [teachers, effectiveCourseId]);
 
   const courseStudents = useMemo(() => {
@@ -234,7 +236,7 @@ export const ConsolidadoView: React.FC<ConsolidadoViewProps> = ({
             Por disposición institucional, el resumen consolidado de comportamiento es visible
             únicamente para{' '}
             <strong className="text-slate-900">
-              Docente Tutor, Rectorado, Secretaría y Coordinador Académico
+              Docente Tutor, DECE, Rectorado, Secretaría y Coordinador Académico
             </strong>
             . Como Docente de Materia puedes registrar y consultar tus hojas en la pestaña{' '}
             <strong className="text-slate-900">Calificación</strong>.
@@ -285,6 +287,14 @@ export const ConsolidadoView: React.FC<ConsolidadoViewProps> = ({
             >
               <RefreshCw className="w-4 h-4" />
               <span>Sincronizar datos</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsPrintPreviewOpen(true)}
+              className="px-3.5 py-2 text-xs sm:text-sm font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors flex items-center gap-1.5"
+            >
+              <FileText className="w-4 h-4" />
+              <span>Vista previa</span>
             </button>
             <button
               type="button"
@@ -407,22 +417,24 @@ export const ConsolidadoView: React.FC<ConsolidadoViewProps> = ({
         </div>
       </section>
 
-      {/* Print-only Institutional Header */}
-      <div className="hidden print:block border-b border-slate-300 pb-4 mb-4">
-        <div className="text-lg font-bold text-slate-900">
-          UNIDAD EDUCATIVA ANDES COLLEGE · CONSOLIDADO DEL COMPORTAMIENTO
-        </div>
-        <div className="text-xs text-slate-700 mt-1">
-          Año Lectivo: {selectedSchoolYear} · {selectedTrimester} · Fecha de corte: {selectedDate}
-        </div>
-        <div className="text-xs text-slate-700">
-          Curso: {currentCourseInfo.fullName} (Paralelo {currentCourseInfo.paralelo}) · Docente Tutor:{' '}
-          {courseTutor?.apellidosNombres ?? 'Por asignar'}
-        </div>
+      {/* Print-only Formal Institutional Report */}
+      <div className="hidden print:block print-only-report">
+        <InstitutionalPrintReport
+          mode="consolidado"
+          students={students}
+          teachers={teachers}
+          schoolYear={selectedSchoolYear}
+          trimester={selectedTrimester}
+          date={selectedDate}
+          courseId={effectiveCourseId}
+          subjects={courseSubjects}
+          latestSheetsBySubject={latestSheetsBySubject}
+          tutorName={courseTutor?.apellidosNombres}
+        />
       </div>
 
       {/* DESKTOP CONSOLIDATED TABLE (lg and up) */}
-      <section className="hidden lg:block bg-white border border-slate-200 rounded-xl overflow-hidden">
+      <section className="no-print hidden lg:block bg-white border border-slate-200 rounded-xl overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-left">
             <thead>
@@ -524,7 +536,7 @@ export const ConsolidadoView: React.FC<ConsolidadoViewProps> = ({
       </section>
 
       {/* MOBILE & TABLET CONSOLIDATED CARDS (< lg) */}
-      <section className="lg:hidden space-y-3">
+      <section className="no-print lg:hidden space-y-3">
         {consolidatedRows.map((row, idx) => {
           const isExpanded = expandedStudentId === row.student.id;
           return (
@@ -590,6 +602,25 @@ export const ConsolidadoView: React.FC<ConsolidadoViewProps> = ({
           );
         })}
       </section>
+
+      <PrintPreviewModal
+        isOpen={isPrintPreviewOpen}
+        onClose={() => setIsPrintPreviewOpen(false)}
+        title={`Consolidado · ${currentCourseInfo.label}`}
+      >
+        <InstitutionalPrintReport
+          mode="consolidado"
+          students={students}
+          teachers={teachers}
+          schoolYear={selectedSchoolYear}
+          trimester={selectedTrimester}
+          date={selectedDate}
+          courseId={effectiveCourseId}
+          subjects={courseSubjects}
+          latestSheetsBySubject={latestSheetsBySubject}
+          tutorName={courseTutor?.apellidosNombres}
+        />
+      </PrintPreviewModal>
     </div>
   );
 };

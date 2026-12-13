@@ -26,6 +26,7 @@ export const CONSOLIDATED_ALLOWED_ROLES: UserRole[] = [
   'rectorado',
   'secretaria',
   'coordinador',
+  'dece',
 ];
 
 export function canAccessConsolidado(role: UserRole): boolean {
@@ -40,6 +41,8 @@ export function getRoleDisplayName(role: UserRole): string {
       return 'Docente Tutor';
     case 'coordinador':
       return 'Coordinador Académico';
+    case 'dece':
+      return 'DECE';
     case 'secretaria':
       return 'Secretaría';
     case 'rectorado':

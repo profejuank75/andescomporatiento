@@ -190,7 +190,7 @@ export const INITIAL_TEACHERS: Teacher[] = [
     cedula: '1802019750',
     telefono: '0998076723',
     correo: 'betty.andrade@andescollege.edu.ec',
-    defaultRole: 'coordinador',
+    defaultRole: 'docente',
     assignments: [
       { courseId: '4to-egb', paralelo: 'A', subject: 'Lengua y Literatura', weeklyHours: 7 },
       { courseId: '4to-egb', paralelo: 'A', subject: 'Animación a la Lectura', weeklyHours: 0 },
@@ -233,7 +233,8 @@ export const INITIAL_TEACHERS: Teacher[] = [
     cedula: '0502971708',
     telefono: '0992663829',
     correo: 'doris.bastidas@andescollege.edu.ec',
-    defaultRole: 'secretaria',
+    defaultRole: 'tutor',
+    tutorCourseId: '3ro-egb',
     assignments: [
       { courseId: '3ro-egb', paralelo: 'A', subject: 'Lengua y Literatura', weeklyHours: 6 },
       { courseId: '3ro-egb', paralelo: 'A', subject: 'Matemática', weeklyHours: 6 },
@@ -394,7 +395,7 @@ export const INITIAL_TEACHERS: Teacher[] = [
     cedula: '0602914533',
     telefono: '0984403748',
     correo: 'juan.montenegro@andescollege.edu.ec',
-    defaultRole: 'tutor',
+    defaultRole: 'coordinador',
     tutorCourseId: '10mo-egb',
     assignments: [
       { courseId: '1ro-egb', paralelo: 'A', subject: 'Computación', weeklyHours: 2 },
@@ -427,6 +428,15 @@ export const INITIAL_TEACHERS: Teacher[] = [
       { courseId: '2do-bgu', paralelo: 'A', subject: 'Cívica', weeklyHours: 0 },
       { courseId: '3ro-bgu', paralelo: 'A', subject: 'Matemáticas', weeklyHours: 0 },
     ],
+  },
+  {
+    id: 'doc-19',
+    apellidosNombres: 'POMBOZA CAIZA YOSELIN SOLANGE',
+    cedula: '',
+    telefono: '',
+    correo: 'secretaria@andescollege.edu.ec',
+    defaultRole: 'secretaria',
+    assignments: [],
   },
   {
     id: 'doc-16',
@@ -467,7 +477,7 @@ export const INITIAL_TEACHERS: Teacher[] = [
     cedula: '060442328',
     telefono: '0995366817',
     correo: 'carolina.tenezaca@andescollege.edu.ec',
-    defaultRole: 'tutor',
+    defaultRole: 'dece',
     tutorCourseId: '9no-egb',
     assignments: [
       { courseId: '8vo-egb', paralelo: 'A', subject: 'Orientación Vocacional y Profesional', weeklyHours: 0 },

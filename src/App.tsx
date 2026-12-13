@@ -282,14 +282,15 @@ export default function App() {
     void trySilentRemoteSync(next, sheets);
   };
 
-  const handleSaveSheet = (sheet: EvaluationSheet) => {
+  const handleSaveSheet = async (sheet: EvaluationSheet) => {
     const exists = sheets.some((s) => s.id === sheet.id);
     const next = exists
       ? sheets.map((s) => (s.id === sheet.id ? sheet : s))
       : [...sheets, sheet];
     setSheets(next);
-    pushStateToServer(students, next, linkedSheet);
-    void trySilentRemoteSync(students, next);
+    await pushStateToServer(students, next, linkedSheet);
+    await trySilentRemoteSync(students, next);
+    showNotice('Hoja guardada y sincronizada');
   };
 
   const handleSwitchSession = (next: ActiveSession) => {
@@ -297,22 +298,6 @@ export default function App() {
     if (next.role === 'tutor' && next.tutorCourseId) {
       setSelectedCourseId(next.tutorCourseId);
     }
-  };
-
-  // Calificación sync never shows Google Sign-In popup; always saves silently to central store
-  // / Google Apps Script (and pushes via OAuth if Juan's session is active).
-  const handleCalificacionSyncClick = async (pendingSheet?: EvaluationSheet) => {
-    let nextSheets = sheets;
-    if (pendingSheet) {
-      const exists = sheets.some((s) => s.id === pendingSheet.id);
-      nextSheets = exists
-        ? sheets.map((s) => (s.id === pendingSheet.id ? pendingSheet : s))
-        : [...sheets, pendingSheet];
-      setSheets(nextSheets);
-    }
-    await pushStateToServer(students, nextSheets, linkedSheet);
-    await trySilentRemoteSync(students, nextSheets);
-    showNotice('Datos sincronizados');
   };
 
   // Consolidado sync (Tutor/Rectorado/Secretaría/Coordinador) opens institutional Google Sheets sync.
@@ -354,7 +339,7 @@ export default function App() {
         </div>
       )}
 
-      <main className="flex-1 max-w-[1360px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 pb-24 md:pb-12">
+      <main className="flex-1 max-w-[1360px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 pb-24 md:pb-12 print:p-0 print:max-w-none print:m-0">
         {activeTab === 'datos' && <DatosView />}
 
         {activeTab === 'nomina' && (
@@ -382,7 +367,6 @@ export default function App() {
             onChangeDate={setSelectedDate}
             onChangeCourseId={setSelectedCourseId}
             onSaveSheet={handleSaveSheet}
-            onSyncData={handleCalificacionSyncClick}
           />
         )}
 

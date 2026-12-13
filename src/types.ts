@@ -4,6 +4,7 @@ export type UserRole =
   | 'docente'
   | 'tutor'
   | 'coordinador'
+  | 'dece'
   | 'secretaria'
   | 'rectorado';
 

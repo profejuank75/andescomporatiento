@@ -5,11 +5,13 @@ import {
   ChevronDown,
   ChevronUp,
   Download,
+  FileText,
   Printer,
-  RefreshCw,
   RotateCcw,
   Save,
 } from 'lucide-react';
+import { InstitutionalPrintReport } from './InstitutionalPrintReport';
+import { PrintPreviewModal } from './PrintPreviewModal';
 import {
   COURSES,
   getSubjectsForCourse,
@@ -53,8 +55,7 @@ interface CalificacionViewProps {
   onChangeTrimester: (val: Trimester) => void;
   onChangeDate: (val: string) => void;
   onChangeCourseId: (val: CourseId) => void;
-  onSaveSheet: (sheet: EvaluationSheet) => void;
-  onSyncData: (pendingSheet?: EvaluationSheet) => Promise<void> | void;
+  onSaveSheet: (sheet: EvaluationSheet) => Promise<void> | void;
 }
 
 export const CalificacionView: React.FC<CalificacionViewProps> = ({
@@ -71,7 +72,6 @@ export const CalificacionView: React.FC<CalificacionViewProps> = ({
   onChangeDate,
   onChangeCourseId,
   onSaveSheet,
-  onSyncData,
 }) => {
   const courseSubjects = useMemo(
     () => getSubjectsForCourse(selectedCourseId, teachers),
@@ -88,7 +88,8 @@ export const CalificacionView: React.FC<CalificacionViewProps> = ({
   const [expandedStudentId, setExpandedStudentId] = useState<string | null>(null);
   const [saveFeedback, setSaveFeedback] = useState<string | null>(null);
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
-  const [isSyncing, setIsSyncing] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const [isPrintPreviewOpen, setIsPrintPreviewOpen] = useState(false);
   const lastLoadedContextRef = useRef<string | null>(null);
   const hasUnsavedChangesRef = useRef(false);
 
@@ -271,35 +272,21 @@ export const CalificacionView: React.FC<CalificacionViewProps> = ({
     };
   };
 
-  const handleSave = () => {
+  const handleSave = async () => {
+    if (isSaving) return;
     const sheet = buildDraftSheet();
     if (!sheetHasAnyScores(sheet) && !sheets.some((s) => s.id === currentSheetId)) {
       setSaveFeedback('Ingresa al menos una nota (1–4)');
       return;
     }
-    onSaveSheet(sheet);
-    hasUnsavedChangesRef.current = false;
-    setHasUnsavedChanges(false);
-    setSaveFeedback(`Guardado (${selectedDate})`);
-  };
-
-  const handleSyncFromCalificacion = async () => {
-    if (isSyncing) return;
-    const sheet = buildDraftSheet();
-    const hasScores = sheetHasAnyScores(sheet);
     try {
-      setIsSyncing(true);
-      if (hasScores) {
-        onSaveSheet(sheet);
-        hasUnsavedChangesRef.current = false;
-        setHasUnsavedChanges(false);
-        await onSyncData(sheet);
-        setSaveFeedback(`Guardado y sincronizado (${selectedDate})`);
-      } else {
-        await onSyncData();
-      }
+      setIsSaving(true);
+      await onSaveSheet(sheet);
+      hasUnsavedChangesRef.current = false;
+      setHasUnsavedChanges(false);
+      setSaveFeedback(`Guardado y sincronizado (${selectedDate})`);
     } finally {
-      setIsSyncing(false);
+      setIsSaving(false);
     }
   };
 
@@ -412,12 +399,11 @@ export const CalificacionView: React.FC<CalificacionViewProps> = ({
             )}
             <button
               type="button"
-              disabled={isSyncing}
-              onClick={handleSyncFromCalificacion}
-              className="px-3.5 py-2 text-xs sm:text-sm font-medium text-[#3F6212] bg-[#5B8C15]/10 border border-[#5B8C15]/30 hover:bg-[#5B8C15]/15 rounded-lg transition-colors flex items-center gap-1.5 disabled:opacity-60"
+              onClick={() => setIsPrintPreviewOpen(true)}
+              className="px-3.5 py-2 text-xs sm:text-sm font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors flex items-center gap-1.5"
             >
-              <RefreshCw className={`w-4 h-4 ${isSyncing ? 'animate-spin' : ''}`} />
-              <span>{isSyncing ? 'Sincronizando...' : 'Sincronizar datos'}</span>
+              <FileText className="w-4 h-4" />
+              <span>Vista previa</span>
             </button>
             <button
               type="button"
@@ -437,11 +423,12 @@ export const CalificacionView: React.FC<CalificacionViewProps> = ({
             </button>
             <button
               type="button"
+              disabled={isSaving}
               onClick={handleSave}
-              className="px-4 py-2 text-xs sm:text-sm font-medium text-white bg-[#133A7C] hover:bg-[#0C2552] rounded-lg transition-colors flex items-center gap-1.5"
+              className="px-4 py-2 text-xs sm:text-sm font-medium text-white bg-[#133A7C] hover:bg-[#0C2552] rounded-lg transition-colors flex items-center gap-1.5 disabled:opacity-60"
             >
               <Save className="w-4 h-4" />
-              <span>Guardar Hoja</span>
+              <span>{isSaving ? 'Guardando...' : 'Guardar Hoja'}</span>
             </button>
           </div>
         </div>
@@ -600,22 +587,24 @@ export const CalificacionView: React.FC<CalificacionViewProps> = ({
         </div>
       </section>
 
-      {/* Print-only Institutional Header */}
-      <div className="hidden print:block border-b border-slate-300 pb-4 mb-4">
-        <div className="text-lg font-bold text-slate-900">
-          UNIDAD EDUCATIVA ANDES COLLEGE · EVALUACIÓN DEL COMPORTAMIENTO
-        </div>
-        <div className="text-xs text-slate-700 mt-1">
-          Año Lectivo: {selectedSchoolYear} · {selectedTrimester} · Fecha: {selectedDate}
-        </div>
-        <div className="text-xs text-slate-700">
-          Curso: {currentCourseInfo.fullName} ({currentCourseInfo.paralelo}) · Asignatura:{' '}
-          {selectedSubject} · Docente: {selectedTeacherName}
-        </div>
+      {/* Print-only Formal Institutional Report */}
+      <div className="hidden print:block print-only-report">
+        <InstitutionalPrintReport
+          mode="calificacion"
+          students={students}
+          teachers={teachers}
+          schoolYear={selectedSchoolYear}
+          trimester={selectedTrimester}
+          date={selectedDate}
+          courseId={selectedCourseId}
+          subject={selectedSubject}
+          teacherName={selectedTeacherName}
+          draftScores={draftScores}
+        />
       </div>
 
       {/* DESKTOP GRADING MATRIX (lg and up) */}
-      <section className="hidden lg:block bg-white border border-slate-200 rounded-xl overflow-hidden">
+      <section className="no-print hidden lg:block bg-white border border-slate-200 rounded-xl overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-left">
             <thead>
@@ -788,7 +777,7 @@ export const CalificacionView: React.FC<CalificacionViewProps> = ({
       </section>
 
       {/* MOBILE & TABLET GRADING CARDS (< lg) */}
-      <section className="lg:hidden space-y-3">
+      <section className="no-print lg:hidden space-y-3">
         {courseStudents.map((student, idx) => {
           const stScores = draftScores[student.id] ?? {};
           const rowAvg = computeStudentRowAverage(stScores);
@@ -892,34 +881,26 @@ export const CalificacionView: React.FC<CalificacionViewProps> = ({
               </span>
             ) : (
               <span>
-                Recuerda guardar o sincronizar al terminar de calificar {selectedSubject}.
+                Al presionar Guardar Hoja, tus notas de {selectedSubject} se guardan y sincronizan automáticamente.
               </span>
             )}
           </div>
           <div className="flex flex-wrap items-center gap-2.5">
             <button
               type="button"
+              disabled={isSaving}
               onClick={handleSave}
-              className="px-4 py-2 text-xs sm:text-sm font-medium text-white bg-[#133A7C] hover:bg-[#0C2552] rounded-lg transition-colors flex items-center gap-1.5"
+              className="px-4 py-2 text-xs sm:text-sm font-medium text-white bg-[#133A7C] hover:bg-[#0C2552] rounded-lg transition-colors flex items-center gap-1.5 disabled:opacity-60"
             >
               <Save className="w-4 h-4" />
-              <span>Guardar Hoja</span>
-            </button>
-            <button
-              type="button"
-              disabled={isSyncing}
-              onClick={handleSyncFromCalificacion}
-              className="px-3.5 py-2 text-xs sm:text-sm font-medium text-[#3F6212] bg-[#5B8C15]/10 border border-[#5B8C15]/30 hover:bg-[#5B8C15]/15 rounded-lg transition-colors flex items-center gap-1.5 disabled:opacity-60"
-            >
-              <RefreshCw className={`w-4 h-4 ${isSyncing ? 'animate-spin' : ''}`} />
-              <span>{isSyncing ? 'Sincronizando...' : 'Sincronizar datos'}</span>
+              <span>{isSaving ? 'Guardando...' : 'Guardar Hoja'}</span>
             </button>
           </div>
         </section>
       )}
 
       {/* Bottom Summary: Distribution by Sex & Skill Bar Chart (matching PDF) */}
-      <section className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      <section className="no-print grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Indicators Table */}
         <div className="lg:col-span-5 bg-white border border-slate-200 rounded-xl overflow-hidden">
           <div className="px-5 py-3.5 border-b border-slate-200 bg-slate-50">
@@ -1015,6 +996,25 @@ export const CalificacionView: React.FC<CalificacionViewProps> = ({
           </div>
         </div>
       </section>
+
+      <PrintPreviewModal
+        isOpen={isPrintPreviewOpen}
+        onClose={() => setIsPrintPreviewOpen(false)}
+        title={`${currentCourseInfo.label} · ${selectedSubject}`}
+      >
+        <InstitutionalPrintReport
+          mode="calificacion"
+          students={students}
+          teachers={teachers}
+          schoolYear={selectedSchoolYear}
+          trimester={selectedTrimester}
+          date={selectedDate}
+          courseId={selectedCourseId}
+          subject={selectedSubject}
+          teacherName={selectedTeacherName}
+          draftScores={draftScores}
+        />
+      </PrintPreviewModal>
     </div>
   );
 };
