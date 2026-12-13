@@ -23,7 +23,8 @@ export const TopBar: React.FC<TopBarProps> = ({
   session,
   onOpenRoleModal,
 }) => {
-  const hasConsolidadoAccess = canAccessConsolidado(session.role);
+  const hasConsolidadoAccess =
+    Boolean(session.cedula.trim()) && canAccessConsolidado(session.role);
 
   return (
     <>
@@ -81,7 +82,9 @@ export const TopBar: React.FC<TopBarProps> = ({
             >
               <UserCheck className="w-4 h-4 shrink-0" />
               <span className="truncate max-w-[140px] sm:max-w-[200px]">
-                {getRoleDisplayName(session.role)}
+                {session.cedula.trim()
+                  ? getRoleDisplayName(session.role)
+                  : 'Identificarme'}
               </span>
             </button>
           </div>

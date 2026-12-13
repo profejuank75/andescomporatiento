@@ -34,7 +34,7 @@ import { SyncDataModal } from './components/SyncDataModal';
 const STORAGE_KEYS = {
   students: 'andes_comportamiento_students_v3',
   sheets: 'andes_comportamiento_sheets_v4',
-  session: 'andes_comportamiento_session_v2',
+  session: 'andes_comportamiento_session_v3',
   linkedSheet: 'andes_comportamiento_linked_sheet_v1',
 };
 
@@ -367,6 +367,7 @@ export default function App() {
             onChangeDate={setSelectedDate}
             onChangeCourseId={setSelectedCourseId}
             onSaveSheet={handleSaveSheet}
+            onOpenRoleModal={() => setIsRoleModalOpen(true)}
           />
         )}
 

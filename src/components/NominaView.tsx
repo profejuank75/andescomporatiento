@@ -11,7 +11,12 @@ import {
 } from 'lucide-react';
 import { COURSES } from '../data/seedData';
 import { CourseId, Sexo, Student, Teacher } from '../types';
-import { downloadCsv, getRoleDisplayName, validateEcuadorianCedula } from '../utils/evaluation';
+import {
+  downloadCsv,
+  getRoleDisplayName,
+  maskCedula,
+  validateEcuadorianCedula,
+} from '../utils/evaluation';
 
 interface NominaViewProps {
   students: Student[];
@@ -173,7 +178,7 @@ export const NominaView: React.FC<NominaViewProps> = ({
         ...filteredTeachers.map((t, idx) => [
           String(idx + 1),
           t.apellidosNombres,
-          t.cedula || 'Pendiente',
+          maskCedula(t.cedula),
           t.telefono,
           t.correo,
           getRoleDisplayName(t.defaultRole),
@@ -490,7 +495,7 @@ export const NominaView: React.FC<NominaViewProps> = ({
                         </div>
                       </td>
                       <td className="py-3.5 px-4 font-mono text-xs text-slate-700 tabular-nums">
-                        {t.cedula || 'Pendiente'}
+                        {maskCedula(t.cedula)}
                       </td>
                       <td className="py-3.5 px-4 text-xs font-medium text-[#133A7C]">
                         <div>{getRoleDisplayName(t.defaultRole)}</div>
@@ -538,7 +543,7 @@ export const NominaView: React.FC<NominaViewProps> = ({
               return (
                 <div key={t.id} className="p-4 space-y-2">
                   <div className="text-xs text-slate-500 font-mono tabular-nums">
-                    #{idx + 1} · CI: {t.cedula || 'Pendiente'} · {t.telefono}
+                    #{idx + 1} · CI: {maskCedula(t.cedula)} · {t.telefono}
                   </div>
                   <div className="text-sm font-semibold text-slate-900">
                     {t.apellidosNombres}

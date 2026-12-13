@@ -34,6 +34,7 @@ import {
   downloadCsv,
   getLatestSheetsBySubjectForPeriod,
   getRoleDisplayName,
+  isSessionIdentified,
   mapScoreToMinedecQualitative,
   scoreToScaleCode,
   scoreToScaleLabel,
@@ -75,9 +76,13 @@ export const ConsolidadoView: React.FC<ConsolidadoViewProps> = ({
   const [expandedStudentId, setExpandedStudentId] = useState<string | null>(null);
   const [isPrintPreviewOpen, setIsPrintPreviewOpen] = useState(false);
 
-  const hasAccess = canAccessConsolidado(session.role);
+  const identified = isSessionIdentified(session, teachers);
+  const hasTutorCourse =
+    session.role !== 'tutor' || Boolean(session.tutorCourseId);
+  const hasAccess =
+    identified && canAccessConsolidado(session.role) && hasTutorCourse;
 
-  // If user is a Tutor, lock view to their assigned tutorCourseId if set
+  // If user is a Tutor, lock view strictly to their assigned tutorCourseId
   const effectiveCourseId: CourseId =
     session.role === 'tutor' && session.tutorCourseId
       ? session.tutorCourseId
@@ -227,19 +232,36 @@ export const ConsolidadoView: React.FC<ConsolidadoViewProps> = ({
         </div>
         <div className="space-y-2">
           <div className="text-xs font-medium text-slate-500">
-            Control de Acceso Institucional · {getRoleDisplayName(session.role)}
+            Control de Acceso Institucional ·{' '}
+            {identified ? getRoleDisplayName(session.role) : 'Sesión sin identificar'}
           </div>
           <h1 className="font-display text-2xl font-bold text-slate-900 text-balance">
             Acceso Restringido al Consolidado
           </h1>
           <p className="text-sm text-slate-600 leading-relaxed">
-            Por disposición institucional, el resumen consolidado de comportamiento es visible
-            únicamente para{' '}
-            <strong className="text-slate-900">
-              Docente Tutor, DECE, Rectorado, Secretaría y Coordinador Académico
-            </strong>
-            . Como Docente de Materia puedes registrar y consultar tus hojas en la pestaña{' '}
-            <strong className="text-slate-900">Calificación</strong>.
+            {!identified ? (
+              <>
+                Para ingresar al cuadro consolidado debes{' '}
+                <strong className="text-slate-900">
+                  identificarte con tu nombre y número de cédula
+                </strong>{' '}
+                y contar con perfil de{' '}
+                <strong className="text-slate-900">
+                  Docente Tutor (solo su curso), DECE, Rectorado, Secretaría o Coordinador Académico
+                </strong>
+                .
+              </>
+            ) : (
+              <>
+                Por disposición institucional, el resumen consolidado de comportamiento es visible
+                únicamente para el{' '}
+                <strong className="text-slate-900">
+                  Docente Tutor de cada curso, DECE, Rectorado, Secretaría y Coordinador Académico
+                </strong>
+                . Como Docente de Materia puedes registrar y consultar tus asignaturas en la pestaña{' '}
+                <strong className="text-slate-900">Calificación</strong>.
+              </>
+            )}
           </p>
         </div>
         <div className="pt-2">
@@ -249,7 +271,7 @@ export const ConsolidadoView: React.FC<ConsolidadoViewProps> = ({
             className="px-5 py-2.5 text-sm font-medium text-white bg-[#133A7C] hover:bg-[#0C2552] rounded-lg transition-colors inline-flex items-center gap-2"
           >
             <ShieldAlert className="w-4 h-4" />
-            <span>Cambiar perfil de acceso</span>
+            <span>{identified ? 'Cambiar perfil de acceso' : 'Identificarme con cédula'}</span>
           </button>
         </div>
       </section>

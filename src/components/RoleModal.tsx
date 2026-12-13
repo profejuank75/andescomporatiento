@@ -1,8 +1,23 @@
 import React, { useEffect, useState } from 'react';
-import { ChevronDown, ChevronUp, ShieldCheck, UserCheck, X } from 'lucide-react';
+import {
+  ChevronDown,
+  ChevronUp,
+  Eye,
+  EyeOff,
+  KeyRound,
+  LogOut,
+  ShieldCheck,
+  UserCheck,
+  X,
+} from 'lucide-react';
 import { COURSES } from '../data/seedData';
 import { ActiveSession, CourseId, Teacher, UserRole } from '../types';
-import { canAccessConsolidado, getRoleDisplayName } from '../utils/evaluation';
+import {
+  canAccessConsolidado,
+  getRoleDisplayName,
+  isSessionIdentified,
+  verifyTeacherProfilePin,
+} from '../utils/evaluation';
 
 interface RoleModalProps {
   isOpen: boolean;
@@ -21,37 +36,37 @@ const ROLE_OPTIONS: Array<{
     role: 'docente',
     title: 'Docente de Materia',
     description:
-      'Ingresa nómina y registra calificaciones de comportamiento por asignatura. No accede al consolidado.',
+      'Califica únicamente sus asignaturas asignadas. No accede al consolidado.',
   },
   {
     role: 'tutor',
     title: 'Docente Tutor',
     description:
-      'Accede a las calificaciones y al consolidado general de su curso tutorado.',
+      'Califica sus asignaturas y consulta el consolidado únicamente de su curso tutorado.',
   },
   {
     role: 'dece',
     title: 'DECE',
     description:
-      'Departamento de Consejería Estudiantil. Acceso completo al consolidado para seguimiento socioemocional.',
+      'Acceso al consolidado institucional. Para modificar notas requiere autorización del docente.',
   },
   {
     role: 'coordinador',
     title: 'Coordinador Académico',
     description:
-      'Acceso completo a todos los cursos, asignaturas y consolidado institucional.',
+      'Supervisión del consolidado institucional. Modifica notas solo con autorización del docente.',
   },
   {
     role: 'secretaria',
     title: 'Secretaría',
     description:
-      'Gestión de nómina estudiantil, cédulas y consulta del consolidado por fecha.',
+      'Gestión de nómina y consulta del consolidado. Modifica notas solo con autorización del docente.',
   },
   {
     role: 'rectorado',
     title: 'Rectorado',
     description:
-      'Supervisión institucional completa del consolidado y reportes de comportamiento.',
+      'Supervisión institucional del consolidado. Modifica notas solo con autorización del docente.',
   },
 ];
 
@@ -71,6 +86,9 @@ export const RoleModal: React.FC<RoleModalProps> = ({
     session.tutorCourseId ?? '3ro-egb'
   );
   const [showManualOverride, setShowManualOverride] = useState(false);
+  const [cedulaPin, setCedulaPin] = useState('');
+  const [showPin, setShowPin] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -85,13 +103,14 @@ export const RoleModal: React.FC<RoleModalProps> = ({
       const first = teachers[0];
       if (first) {
         setSelectedTeacherId(first.id);
-        setSelectedRole(session.role);
-        setSelectedCourseId(
-          session.tutorCourseId ?? first.tutorCourseId ?? '3ro-egb'
-        );
+        setSelectedRole(first.defaultRole);
+        setSelectedCourseId(first.tutorCourseId ?? '3ro-egb');
       }
     }
     setShowManualOverride(false);
+    setCedulaPin('');
+    setShowPin(false);
+    setErrorMsg(null);
   }, [isOpen, session, teachers]);
 
   if (!isOpen) return null;
@@ -100,9 +119,19 @@ export const RoleModal: React.FC<RoleModalProps> = ({
     teachers.find((t) => t.id === selectedTeacherId) ?? teachers[0];
   const assignedCourse = COURSES.find((c) => c.id === selectedCourseId);
   const allowsConsolidado = canAccessConsolidado(selectedRole);
+  const currentlyVerified = isSessionIdentified(session, teachers);
+
+  const isRoleOverridden = selectedTeacher
+    ? selectedRole !== selectedTeacher.defaultRole ||
+      (selectedRole === 'tutor' &&
+        Boolean(selectedTeacher.tutorCourseId) &&
+        selectedCourseId !== selectedTeacher.tutorCourseId)
+    : false;
 
   const handleTeacherPick = (teacherId: string) => {
     setSelectedTeacherId(teacherId);
+    setErrorMsg(null);
+    setCedulaPin('');
     const teacher = teachers.find((t) => t.id === teacherId);
     if (teacher) {
       setSelectedRole(teacher.defaultRole);
@@ -114,6 +143,7 @@ export const RoleModal: React.FC<RoleModalProps> = ({
 
   const handleRolePick = (role: UserRole) => {
     setSelectedRole(role);
+    setErrorMsg(null);
     if (role === 'tutor' && selectedTeacher?.tutorCourseId) {
       setSelectedCourseId(selectedTeacher.tutorCourseId);
     }
@@ -121,12 +151,33 @@ export const RoleModal: React.FC<RoleModalProps> = ({
 
   const handleApply = (e: React.FormEvent) => {
     e.preventDefault();
-    const teacher = selectedTeacher;
+    if (!selectedTeacher) return;
+
+    const check = verifyTeacherProfilePin(
+      cedulaPin,
+      selectedTeacher,
+      teachers,
+      isRoleOverridden
+    );
+    if (!check.ok) {
+      setErrorMsg(check.error ?? 'Cédula incorrecta.');
+      return;
+    }
+
     onSwitchSession({
       role: selectedRole,
-      userName: teacher?.apellidosNombres ?? 'Usuario Institucional',
-      cedula: teacher?.cedula ?? '',
+      userName: selectedTeacher.apellidosNombres,
+      cedula: selectedTeacher.cedula.trim() || cedulaPin.trim(),
       tutorCourseId: selectedRole === 'tutor' ? selectedCourseId : undefined,
+    });
+    onClose();
+  };
+
+  const handleSignOut = () => {
+    onSwitchSession({
+      role: 'docente',
+      userName: 'Docente Andes College',
+      cedula: '',
     });
     onClose();
   };
@@ -143,7 +194,7 @@ export const RoleModal: React.FC<RoleModalProps> = ({
           <div className="flex items-center gap-2.5">
             <ShieldCheck className="w-5 h-5 text-[#133A7C]" />
             <h2 id="role-modal-title" className="font-display text-lg font-bold text-slate-900">
-              Perfil y Control de Acceso
+              Identificación y Control de Acceso
             </h2>
           </div>
           <button
@@ -156,17 +207,30 @@ export const RoleModal: React.FC<RoleModalProps> = ({
           </button>
         </div>
 
-        <form onSubmit={handleApply} className="p-6 space-y-5 max-h-[82vh] overflow-y-auto">
-          <div className="text-xs sm:text-sm text-slate-600">
-            Sesión actual:{' '}
-            <span className="font-semibold text-slate-900">
-              {getRoleDisplayName(session.role)}
-            </span>{' '}
-            · <span>{session.userName}</span>
+        <form onSubmit={handleApply} className="p-6 space-y-4 max-h-[82vh] overflow-y-auto">
+          <div className="flex items-center justify-between gap-3 text-xs sm:text-sm text-slate-600">
+            <div className="min-w-0">
+              Sesión actual:{' '}
+              <span className="font-semibold text-slate-900">
+                {currentlyVerified
+                  ? `${getRoleDisplayName(session.role)} · ${session.userName}`
+                  : 'Sin identificar (solo consulta)'}
+              </span>
+            </div>
+            {currentlyVerified && (
+              <button
+                type="button"
+                onClick={handleSignOut}
+                className="px-2.5 py-1 text-xs font-medium text-rose-700 hover:bg-rose-50 border border-rose-200 rounded-md transition-colors flex items-center gap-1 shrink-0"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span>Salir</span>
+              </button>
+            )}
           </div>
 
-          {/* Step 1 (Single Selection): Pick Institutional Person -> Auto-assign Role & Course */}
-          <div className="space-y-2">
+          {/* Step 1: Pick Institutional Person -> Auto-assign Role & Course */}
+          <div className="space-y-1.5">
             <label
               htmlFor="session-teacher"
               className="block text-xs font-semibold text-slate-700"
@@ -195,7 +259,7 @@ export const RoleModal: React.FC<RoleModalProps> = ({
           </div>
 
           {/* Automatic Role & Permission Summary */}
-          <div className="rounded-lg border border-[#133A7C]/25 bg-[#133A7C]/5 p-4 space-y-2">
+          <div className="rounded-lg border border-[#133A7C]/25 bg-[#133A7C]/5 p-3.5 space-y-1.5">
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-2">
                 <UserCheck className="w-4 h-4 text-[#133A7C] shrink-0" />
@@ -208,39 +272,90 @@ export const RoleModal: React.FC<RoleModalProps> = ({
                   allowsConsolidado ? 'text-[#4D7C0F]' : 'text-slate-600'
                 }`}
               >
-                {allowsConsolidado ? 'Acceso a Consolidado' : 'Solo Calificación'}
+                {allowsConsolidado
+                  ? selectedRole === 'tutor' && assignedCourse
+                    ? `Consolidado (${assignedCourse.label})`
+                    : 'Consolidado (Solo lectura notas)'
+                  : 'Solo tus asignaturas'}
               </span>
             </div>
 
-            <div className="text-xs text-slate-600 space-y-1">
-              <div>
-                Integrante:{' '}
-                <strong className="text-slate-900">
-                  {selectedTeacher?.apellidosNombres ?? 'Usuario Institucional'}
-                </strong>
-              </div>
+            <div className="text-xs text-slate-600 space-y-0.5">
               {selectedRole === 'tutor' && assignedCourse && (
                 <div>
-                  Curso asignado:{' '}
+                  Curso tutorado:{' '}
                   <strong className="text-slate-900">
                     {assignedCourse.fullName} · Paralelo {assignedCourse.paralelo}
                   </strong>
                 </div>
               )}
-              <p className="text-slate-500 pt-0.5">
+              <p className="text-slate-500">
                 {ROLE_OPTIONS.find((r) => r.role === selectedRole)?.description}
               </p>
             </div>
           </div>
 
-          {/* Optional Manual Override (collapsed by default to avoid extra clicks) */}
+          {/* Step 2: Mandatory Cédula Key Input */}
+          <div className="space-y-1.5">
+            <label
+              htmlFor="session-cedula-pin"
+              className="block text-xs font-semibold text-slate-700"
+            >
+              {isRoleOverridden
+                ? 'Clave de autorización (Cédula de Rectorado o Coordinación)'
+                : selectedTeacher?.cedula.trim()
+                ? 'Clave de acceso (Número de cédula del integrante)'
+                : 'Clave temporal (Cédula de Rectorado o Coordinación Académica)'}
+            </label>
+            <div className="relative">
+              <KeyRound className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                id="session-cedula-pin"
+                type={showPin ? 'text' : 'password'}
+                inputMode="numeric"
+                autoComplete="off"
+                value={cedulaPin}
+                onChange={(e) => {
+                  setCedulaPin(e.target.value.replace(/\D/g, ''));
+                  setErrorMsg(null);
+                }}
+                placeholder="Ingresa los dígitos de tu cédula"
+                className="w-full pl-9 pr-10 py-2.5 text-sm font-mono border border-slate-300 rounded-lg bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#133A7C]/30 focus:border-[#133A7C]"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPin((v) => !v)}
+                aria-label={showPin ? 'Ocultar cédula' : 'Mostrar cédula'}
+                className="p-1.5 text-slate-400 hover:text-slate-700 absolute right-2 top-1/2 -translate-y-1/2 rounded"
+              >
+                {showPin ? (
+                  <EyeOff className="w-4 h-4" />
+                ) : (
+                  <Eye className="w-4 h-4" />
+                )}
+              </button>
+            </div>
+            {!selectedTeacher?.cedula.trim() && !isRoleOverridden && (
+              <p className="text-[11px] text-[#B45309]">
+                Este integrante aún no tiene cédula registrada en nómina; requiere clave de Rectorado o Coordinación para ingresar.
+              </p>
+            )}
+          </div>
+
+          {errorMsg && (
+            <div className="p-3 text-xs font-medium text-rose-800 bg-rose-50 border border-rose-200 rounded-lg">
+              {errorMsg}
+            </div>
+          )}
+
+          {/* Optional Manual Override (protected by Rectorado / Coordinador cédula) */}
           <div className="border border-slate-200 rounded-lg overflow-hidden">
             <button
               type="button"
               onClick={() => setShowManualOverride((prev) => !prev)}
               className="w-full px-4 py-2.5 text-xs font-medium text-slate-600 hover:bg-slate-50 flex items-center justify-between transition-colors"
             >
-              <span>Ajustar rol o curso manualmente (opcional)</span>
+              <span>Ajustar rol o curso manualmente (requiere clave directiva)</span>
               {showManualOverride ? (
                 <ChevronUp className="w-4 h-4 text-slate-400" />
               ) : (
@@ -288,7 +403,10 @@ export const RoleModal: React.FC<RoleModalProps> = ({
                     <select
                       id="session-course"
                       value={selectedCourseId}
-                      onChange={(e) => setSelectedCourseId(e.target.value as CourseId)}
+                      onChange={(e) => {
+                        setSelectedCourseId(e.target.value as CourseId);
+                        setErrorMsg(null);
+                      }}
                       className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#133A7C]/30 focus:border-[#133A7C]"
                     >
                       {COURSES.map((c) => (
@@ -315,7 +433,7 @@ export const RoleModal: React.FC<RoleModalProps> = ({
               type="submit"
               className="px-5 py-2 text-sm font-medium text-white bg-[#133A7C] hover:bg-[#0C2552] rounded-lg transition-colors"
             >
-              Ingresar con este perfil
+              Verificar e ingresar
             </button>
           </div>
         </form>

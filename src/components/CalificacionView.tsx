@@ -5,10 +5,17 @@ import {
   ChevronDown,
   ChevronUp,
   Download,
+  Eye,
+  EyeOff,
   FileText,
+  KeyRound,
+  Lock,
   Printer,
   RotateCcw,
   Save,
+  ShieldCheck,
+  UserCheck,
+  X,
 } from 'lucide-react';
 import { InstitutionalPrintReport } from './InstitutionalPrintReport';
 import { PrintPreviewModal } from './PrintPreviewModal';
@@ -33,13 +40,18 @@ import {
 } from '../types';
 import {
   buildSheetId,
+  canSessionEditSubjectDirectly,
   computeDistributionBySex,
   computeSkillColumnAverages,
   computeStudentRowAverage,
   downloadCsv,
+  getAssignedTeachersForCourseSubject,
+  getRoleDisplayName,
+  isSessionIdentified,
   scoreToScaleCode,
   sheetHasAnyScores,
   SKILL_KEYS,
+  verifyGradeEditAuthorization,
 } from '../utils/evaluation';
 
 interface CalificacionViewProps {
@@ -56,6 +68,7 @@ interface CalificacionViewProps {
   onChangeDate: (val: string) => void;
   onChangeCourseId: (val: CourseId) => void;
   onSaveSheet: (sheet: EvaluationSheet) => Promise<void> | void;
+  onOpenRoleModal: () => void;
 }
 
 export const CalificacionView: React.FC<CalificacionViewProps> = ({
@@ -72,6 +85,7 @@ export const CalificacionView: React.FC<CalificacionViewProps> = ({
   onChangeDate,
   onChangeCourseId,
   onSaveSheet,
+  onOpenRoleModal,
 }) => {
   const courseSubjects = useMemo(
     () => getSubjectsForCourse(selectedCourseId, teachers),
@@ -90,6 +104,16 @@ export const CalificacionView: React.FC<CalificacionViewProps> = ({
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [isPrintPreviewOpen, setIsPrintPreviewOpen] = useState(false);
+  const [authorizedGrant, setAuthorizedGrant] = useState<{
+    sheetId: string;
+    authorizedBy: string;
+    reason: string;
+  } | null>(null);
+  const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
+  const [authPin, setAuthPin] = useState('');
+  const [showAuthPin, setShowAuthPin] = useState(false);
+  const [authReason, setAuthReason] = useState('');
+  const [authError, setAuthError] = useState<string | null>(null);
   const lastLoadedContextRef = useRef<string | null>(null);
   const hasUnsavedChangesRef = useRef(false);
 
@@ -180,12 +204,48 @@ export const CalificacionView: React.FC<CalificacionViewProps> = ({
     }
   }, [courseStudents, expandedStudentId]);
 
+  const identified = useMemo(
+    () => isSessionIdentified(session, teachers),
+    [session, teachers]
+  );
+
+  const assignedTeachers = useMemo(
+    () =>
+      getAssignedTeachersForCourseSubject(
+        selectedCourseId,
+        selectedSubject,
+        teachers
+      ),
+    [selectedCourseId, selectedSubject, teachers]
+  );
+
+  const canDirectEdit = useMemo(
+    () =>
+      canSessionEditSubjectDirectly(
+        session,
+        selectedCourseId,
+        selectedSubject,
+        teachers
+      ),
+    [session, selectedCourseId, selectedSubject, teachers]
+  );
+
+  const isAuthorizedOverride = authorizedGrant?.sheetId === currentSheetId;
+  const canEditCurrentSheet = canDirectEdit || isAuthorizedOverride;
+
+  useEffect(() => {
+    setAuthorizedGrant((prev) =>
+      prev && prev.sheetId === currentSheetId ? prev : null
+    );
+  }, [currentSheetId, session.userName, session.role]);
+
   const markUnsaved = () => {
     hasUnsavedChangesRef.current = true;
     setHasUnsavedChanges(true);
   };
 
   const handleScoreChange = (studentId: string, skillKey: SkillKey, rawValue: string) => {
+    if (!canEditCurrentSheet) return;
     const trimmed = rawValue.trim();
     if (trimmed === '') {
       setDraftScores((prev) => {
@@ -213,6 +273,7 @@ export const CalificacionView: React.FC<CalificacionViewProps> = ({
   };
 
   const handleScoreSet = (studentId: string, skillKey: SkillKey, val: ScoreValue) => {
+    if (!canEditCurrentSheet) return;
     setDraftScores((prev) => ({
       ...prev,
       [studentId]: {
@@ -224,6 +285,7 @@ export const CalificacionView: React.FC<CalificacionViewProps> = ({
   };
 
   const handleQuickFill = (score: ScoreValue, onlyEmpty: boolean) => {
+    if (!canEditCurrentSheet) return;
     setDraftScores((prev) => {
       const next = { ...prev };
       for (const student of courseStudents) {
@@ -241,8 +303,37 @@ export const CalificacionView: React.FC<CalificacionViewProps> = ({
   };
 
   const handleClearAll = () => {
+    if (!canEditCurrentSheet) return;
     setDraftScores({});
     markUnsaved();
+  };
+
+  const openAuthModal = () => {
+    setAuthPin('');
+    setShowAuthPin(false);
+    setAuthReason('');
+    setAuthError(null);
+    setIsAuthModalOpen(true);
+  };
+
+  const handleGrantAuthorization = (e: React.FormEvent) => {
+    e.preventDefault();
+    const res = verifyGradeEditAuthorization(
+      authPin,
+      selectedCourseId,
+      selectedSubject,
+      teachers
+    );
+    if (!res.ok) {
+      setAuthError(res.error ?? 'Clave de autorización inválida.');
+      return;
+    }
+    setAuthorizedGrant({
+      sheetId: currentSheetId,
+      authorizedBy: res.authorizedBy ?? 'Docente autorizado',
+      reason: authReason.trim(),
+    });
+    setIsAuthModalOpen(false);
   };
 
   const buildDraftSheet = (): EvaluationSheet => {
@@ -273,7 +364,7 @@ export const CalificacionView: React.FC<CalificacionViewProps> = ({
   };
 
   const handleSave = async () => {
-    if (isSaving) return;
+    if (isSaving || !canEditCurrentSheet) return;
     const sheet = buildDraftSheet();
     if (!sheetHasAnyScores(sheet) && !sheets.some((s) => s.id === currentSheetId)) {
       setSaveFeedback('Ingresa al menos una nota (1–4)');
@@ -423,9 +514,9 @@ export const CalificacionView: React.FC<CalificacionViewProps> = ({
             </button>
             <button
               type="button"
-              disabled={isSaving}
+              disabled={isSaving || !canEditCurrentSheet}
               onClick={handleSave}
-              className="px-4 py-2 text-xs sm:text-sm font-medium text-white bg-[#133A7C] hover:bg-[#0C2552] rounded-lg transition-colors flex items-center gap-1.5 disabled:opacity-60"
+              className="px-4 py-2 text-xs sm:text-sm font-medium text-white bg-[#133A7C] hover:bg-[#0C2552] rounded-lg transition-colors flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <Save className="w-4 h-4" />
               <span>{isSaving ? 'Guardando...' : 'Guardar Hoja'}</span>
@@ -523,8 +614,9 @@ export const CalificacionView: React.FC<CalificacionViewProps> = ({
             </label>
             <select
               value={selectedTeacherName}
+              disabled={!canEditCurrentSheet}
               onChange={(e) => setSelectedTeacherName(e.target.value)}
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#133A7C]/30"
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white text-slate-900 disabled:bg-slate-100 disabled:text-slate-600 focus:outline-none focus:ring-2 focus:ring-[#133A7C]/30"
             >
               {teachers.map((t) => (
                 <option key={t.id} value={t.apellidosNombres}>
@@ -534,6 +626,80 @@ export const CalificacionView: React.FC<CalificacionViewProps> = ({
             </select>
           </div>
         </div>
+
+        {/* Access & Authorization Security Notice */}
+        {!canEditCurrentSheet ? (
+          <div className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-2.5 text-xs text-amber-950">
+              <Lock className="w-4 h-4 text-[#B45309] shrink-0 mt-0.5" />
+              <div className="space-y-0.5">
+                <div className="font-semibold">
+                  {!identified
+                    ? 'Sesión sin identificar · Modo solo lectura'
+                    : `Modo solo lectura · ${getRoleDisplayName(session.role)}`}
+                </div>
+                <p className="text-amber-900/90 leading-relaxed">
+                  {!identified
+                    ? 'Identifícate con tu nombre y número de cédula en Perfil para habilitar la calificación de tus asignaturas.'
+                    : ['rectorado', 'coordinador', 'dece', 'secretaria'].includes(
+                        session.role
+                      )
+                    ? `Por seguridad académica, ${getRoleDisplayName(
+                        session.role
+                      )} no puede modificar notas sin autorización del docente responsable (${
+                        assignedTeachers.map((t) => t.apellidosNombres).join(' / ') ||
+                        'Docente asignado'
+                      }).`
+                    : `Solo el docente responsable asignado (${
+                        assignedTeachers.map((t) => t.apellidosNombres).join(' / ') ||
+                        'Otro docente'
+                      }) puede calificar esta asignatura sin autorización.`}
+                </p>
+              </div>
+            </div>
+            <div className="shrink-0 flex items-center gap-2">
+              {!identified ? (
+                <button
+                  type="button"
+                  onClick={onOpenRoleModal}
+                  className="px-3.5 py-2 text-xs font-semibold text-white bg-[#133A7C] hover:bg-[#0C2552] rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap"
+                >
+                  <UserCheck className="w-3.5 h-3.5" />
+                  <span>Identificarme</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={openAuthModal}
+                  className="px-3.5 py-2 text-xs font-semibold text-amber-950 bg-white border border-amber-400 hover:bg-amber-100 rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap"
+                >
+                  <KeyRound className="w-3.5 h-3.5" />
+                  <span>Pedir autorización</span>
+                </button>
+              )}
+            </div>
+          </div>
+        ) : (
+          isAuthorizedOverride &&
+          authorizedGrant && (
+            <div className="rounded-lg border border-[#5B8C15]/40 bg-[#5B8C15]/10 px-4 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-[#3F6212]">
+              <div className="flex items-center gap-2">
+                <ShieldCheck className="w-4 h-4 shrink-0" />
+                <span>
+                  Edición autorizada por <strong>{authorizedGrant.authorizedBy}</strong>
+                  {authorizedGrant.reason ? ` · Motivo: ${authorizedGrant.reason}` : ''}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAuthorizedGrant(null)}
+                className="px-2.5 py-1 text-[11px] font-semibold bg-white border border-[#5B8C15]/30 rounded hover:bg-slate-50 transition-colors self-start sm:self-auto"
+              >
+                Bloquear edición
+              </button>
+            </div>
+          )
+        )}
 
         {/* Historical Dates & Quick Actions */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 text-xs">
@@ -563,22 +729,25 @@ export const CalificacionView: React.FC<CalificacionViewProps> = ({
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
+              disabled={!canEditCurrentSheet}
               onClick={() => handleQuickFill(4, true)}
-              className="px-2.5 py-1.5 text-xs font-medium text-[#4D7C0F] bg-[#5B8C15]/10 hover:bg-[#5B8C15]/15 rounded-md transition-colors"
+              className="px-2.5 py-1.5 text-xs font-medium text-[#4D7C0F] bg-[#5B8C15]/10 hover:bg-[#5B8C15]/15 rounded-md transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
             >
               Completar vacíos con 4 (S)
             </button>
             <button
               type="button"
+              disabled={!canEditCurrentSheet}
               onClick={() => handleQuickFill(3, true)}
-              className="px-2.5 py-1.5 text-xs font-medium text-[#133A7C] bg-[#133A7C]/8 hover:bg-[#133A7C]/15 rounded-md transition-colors"
+              className="px-2.5 py-1.5 text-xs font-medium text-[#133A7C] bg-[#133A7C]/8 hover:bg-[#133A7C]/15 rounded-md transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
             >
               Completar vacíos con 3 (F)
             </button>
             <button
               type="button"
+              disabled={!canEditCurrentSheet}
               onClick={handleClearAll}
-              className="px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:text-rose-700 hover:bg-rose-50 rounded-md transition-colors flex items-center gap-1"
+              className="px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:text-rose-700 hover:bg-rose-50 rounded-md transition-colors flex items-center gap-1 disabled:opacity-40 disabled:cursor-not-allowed"
             >
               <RotateCcw className="w-3.5 h-3.5" />
               <span>Limpiar</span>
@@ -680,13 +849,14 @@ export const CalificacionView: React.FC<CalificacionViewProps> = ({
                             <input
                               type="text"
                               inputMode="numeric"
+                              disabled={!canEditCurrentSheet}
                               aria-label={`${student.apellidos} ${sk.name}`}
                               value={val ?? ''}
                               onChange={(e) =>
                                 handleScoreChange(student.id, sk.id, e.target.value)
                               }
                               placeholder="–"
-                              className="w-8 h-8 text-center font-mono text-sm font-semibold border border-slate-300 rounded bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#133A7C]/40 focus:border-[#133A7C] tabular-nums"
+                              className="w-8 h-8 text-center font-mono text-sm font-semibold border border-slate-300 rounded bg-white text-slate-900 disabled:bg-slate-100 disabled:text-slate-600 focus:outline-none focus:ring-2 focus:ring-[#133A7C]/40 focus:border-[#133A7C] tabular-nums"
                             />
                             <span
                               className={`w-5 text-center font-mono text-xs ${indicatorTextColor(
@@ -841,8 +1011,9 @@ export const CalificacionView: React.FC<CalificacionViewProps> = ({
                               <button
                                 key={val}
                                 type="button"
+                                disabled={!canEditCurrentSheet}
                                 onClick={() => handleScoreSet(student.id, sk.id, val)}
-                                className={`min-h-[44px] rounded-lg border text-xs font-mono font-semibold transition-colors flex items-center justify-center gap-1 ${
+                                className={`min-h-[44px] rounded-lg border text-xs font-mono font-semibold transition-colors flex items-center justify-center gap-1 disabled:opacity-60 disabled:cursor-not-allowed ${
                                   active
                                     ? 'bg-[#133A7C] text-white border-[#133A7C]'
                                     : 'bg-white text-slate-700 border-slate-300 hover:border-slate-400'
@@ -886,15 +1057,26 @@ export const CalificacionView: React.FC<CalificacionViewProps> = ({
             )}
           </div>
           <div className="flex flex-wrap items-center gap-2.5">
-            <button
-              type="button"
-              disabled={isSaving}
-              onClick={handleSave}
-              className="px-4 py-2 text-xs sm:text-sm font-medium text-white bg-[#133A7C] hover:bg-[#0C2552] rounded-lg transition-colors flex items-center gap-1.5 disabled:opacity-60"
-            >
-              <Save className="w-4 h-4" />
-              <span>{isSaving ? 'Guardando...' : 'Guardar Hoja'}</span>
-            </button>
+            {!canEditCurrentSheet ? (
+              <button
+                type="button"
+                onClick={identified ? openAuthModal : onOpenRoleModal}
+                className="px-4 py-2 text-xs sm:text-sm font-medium text-amber-950 bg-amber-100 border border-amber-300 hover:bg-amber-200 rounded-lg transition-colors flex items-center gap-1.5"
+              >
+                <KeyRound className="w-4 h-4" />
+                <span>{identified ? 'Solicitar autorización' : 'Identificarme'}</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={isSaving}
+                onClick={handleSave}
+                className="px-4 py-2 text-xs sm:text-sm font-medium text-white bg-[#133A7C] hover:bg-[#0C2552] rounded-lg transition-colors flex items-center gap-1.5 disabled:opacity-60"
+              >
+                <Save className="w-4 h-4" />
+                <span>{isSaving ? 'Guardando...' : 'Guardar Hoja'}</span>
+              </button>
+            )}
           </div>
         </section>
       )}
@@ -1015,6 +1197,117 @@ export const CalificacionView: React.FC<CalificacionViewProps> = ({
           draftScores={draftScores}
         />
       </PrintPreviewModal>
+
+      {/* Teacher Authorization Modal */}
+      {isAuthModalOpen && (
+        <div
+          className="no-print fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[2px] flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="auth-modal-title"
+        >
+          <div className="bg-white border border-slate-200 rounded-xl w-full max-w-md overflow-hidden">
+            <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <KeyRound className="w-5 h-5 text-[#133A7C]" />
+                <h2 id="auth-modal-title" className="font-display text-base font-bold text-slate-900">
+                  Autorización para Modificar Notas
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsAuthModalOpen(false)}
+                aria-label="Cerrar"
+                className="p-2 text-slate-500 hover:text-slate-900 rounded-lg hover:bg-slate-100"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleGrantAuthorization} className="p-6 space-y-4">
+              <div className="rounded-lg bg-slate-50 border border-slate-200 p-3 text-xs text-slate-700 space-y-1">
+                <div>
+                  Curso: <strong className="text-slate-900">{currentCourseInfo.label}</strong> ·{' '}
+                  Asignatura: <strong className="text-slate-900">{selectedSubject}</strong>
+                </div>
+                <div>
+                  Docente responsable:{' '}
+                  <strong className="text-[#133A7C]">
+                    {assignedTeachers.map((t) => t.apellidosNombres).join(' / ') ||
+                      'Por asignar'}
+                  </strong>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Motivo de la modificación (opcional)
+                </label>
+                <input
+                  type="text"
+                  value={authReason}
+                  onChange={(e) => setAuthReason(e.target.value)}
+                  placeholder="Ej. Corrección solicitada por junta de curso"
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#133A7C]/30"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Clave de autorización (Cédula del Docente de la asignatura)
+                </label>
+                <div className="relative">
+                  <input
+                    type={showAuthPin ? 'text' : 'password'}
+                    inputMode="numeric"
+                    autoComplete="off"
+                    value={authPin}
+                    onChange={(e) => {
+                      setAuthPin(e.target.value.replace(/\D/g, ''));
+                      setAuthError(null);
+                    }}
+                    placeholder="Ingresa la cédula del docente responsable"
+                    className="w-full pl-3 pr-10 py-2.5 text-sm font-mono border border-slate-300 rounded-lg bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#133A7C]/30"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowAuthPin((v) => !v)}
+                    className="p-1.5 text-slate-400 hover:text-slate-700 absolute right-2 top-1/2 -translate-y-1/2 rounded"
+                  >
+                    {showAuthPin ? (
+                      <EyeOff className="w-4 h-4" />
+                    ) : (
+                      <Eye className="w-4 h-4" />
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              {authError && (
+                <div className="p-3 text-xs font-medium text-rose-800 bg-rose-50 border border-rose-200 rounded-lg">
+                  {authError}
+                </div>
+              )}
+
+              <div className="pt-2 border-t border-slate-200 flex items-center justify-end gap-3">
+                <button
+                  type="button"
+                  onClick={() => setIsAuthModalOpen(false)}
+                  className="px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100 rounded-lg"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 text-sm font-medium text-white bg-[#133A7C] hover:bg-[#0C2552] rounded-lg"
+                >
+                  Autorizar edición
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

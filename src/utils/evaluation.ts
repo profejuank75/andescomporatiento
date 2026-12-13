@@ -1,4 +1,6 @@
 import {
+  ActiveSession,
+  CourseId,
   EvaluationSheet,
   ScaleCode,
   ScaleLabel,
@@ -6,6 +8,7 @@ import {
   SkillKey,
   Student,
   StudentSkillScores,
+  Teacher,
   UserRole,
 } from '../types';
 
@@ -273,3 +276,176 @@ export function getLatestSheetsBySubjectForPeriod(
   }
   return map;
 }
+
+export function maskCedula(cedula: string): string {
+  const clean = cedula.trim();
+  if (!clean) return 'Pendiente';
+  if (clean.length <= 4) return '••••';
+  return `${'•'.repeat(clean.length - 4)}${clean.slice(-4)}`;
+}
+
+export function getAssignedTeachersForCourseSubject(
+  courseId: CourseId,
+  subject: string,
+  teachers: Teacher[]
+): Teacher[] {
+  return teachers.filter((t) =>
+    t.assignments.some((a) => a.courseId === courseId && a.subject === subject)
+  );
+}
+
+export function isSessionIdentified(
+  session: ActiveSession,
+  teachers: Teacher[]
+): boolean {
+  if (!session.cedula.trim()) return false;
+  return teachers.some(
+    (t) =>
+      t.apellidosNombres === session.userName &&
+      (!t.cedula.trim() || t.cedula.trim() === session.cedula.trim())
+  );
+}
+
+/**
+ * Only an identified teacher/tutor directly assigned to the selected (courseId, subject)
+ * can modify and save scores without requesting authorization.
+ * Rectorado, Coordinación, DECE, Secretaría, or teachers from other subjects
+ * must view in read-only mode unless authorized.
+ */
+export function canSessionEditSubjectDirectly(
+  session: ActiveSession,
+  courseId: CourseId,
+  subject: string,
+  teachers: Teacher[]
+): boolean {
+  if (session.role !== 'docente' && session.role !== 'tutor') {
+    return false;
+  }
+  if (!session.cedula.trim()) {
+    return false;
+  }
+  const activeTeacher = teachers.find(
+    (t) => t.apellidosNombres === session.userName
+  );
+  if (!activeTeacher) return false;
+  return activeTeacher.assignments.some(
+    (a) => a.courseId === courseId && a.subject === subject
+  );
+}
+
+export function verifyAdminAuthorizationPin(
+  pin: string,
+  teachers: Teacher[]
+): Teacher | null {
+  const clean = pin.trim();
+  if (!clean) return null;
+  return (
+    teachers.find(
+      (t) =>
+        (t.defaultRole === 'rectorado' || t.defaultRole === 'coordinador') &&
+        t.cedula.trim() === clean
+    ) ?? null
+  );
+}
+
+export function verifyTeacherProfilePin(
+  pin: string,
+  teacher: Teacher,
+  teachers: Teacher[],
+  requiresAdminOverride: boolean
+): { ok: boolean; error?: string } {
+  const clean = pin.trim();
+  if (!clean) {
+    return {
+      ok: false,
+      error: 'Ingresa tu número de cédula como clave de acceso.',
+    };
+  }
+
+  if (requiresAdminOverride) {
+    const admin = verifyAdminAuthorizationPin(clean, teachers);
+    if (!admin) {
+      return {
+        ok: false,
+        error:
+          'Para cambiar rol o curso manualmente se requiere la cédula de Rectorado o Coordinación Académica.',
+      };
+    }
+    return { ok: true };
+  }
+
+  const teacherCedula = teacher.cedula.trim();
+  if (teacherCedula) {
+    if (clean !== teacherCedula) {
+      return {
+        ok: false,
+        error: 'Cédula incorrecta. Verifica tu número de cédula para ingresar.',
+      };
+    }
+    return { ok: true };
+  }
+
+  // Fallback only when a staff member does not yet have a cédula registered in seed data
+  const admin = verifyAdminAuthorizationPin(clean, teachers);
+  if (!admin) {
+    return {
+      ok: false,
+      error:
+        'Este perfil aún no tiene cédula registrada. Solicita la cédula de Rectorado o Coordinación para ingresar.',
+    };
+  }
+  return { ok: true };
+}
+
+export function verifyGradeEditAuthorization(
+  pin: string,
+  courseId: CourseId,
+  subject: string,
+  teachers: Teacher[]
+): { ok: boolean; authorizedBy?: string; error?: string } {
+  const clean = pin.trim();
+  if (!clean) {
+    return {
+      ok: false,
+      error: 'Ingresa la cédula de autorización del docente responsable.',
+    };
+  }
+
+  const assignedTeachers = getAssignedTeachersForCourseSubject(
+    courseId,
+    subject,
+    teachers
+  );
+  const matchingAssigned = assignedTeachers.find(
+    (t) => t.cedula.trim() && t.cedula.trim() === clean
+  );
+  if (matchingAssigned) {
+    return {
+      ok: true,
+      authorizedBy: `${matchingAssigned.apellidosNombres} (Docente de la asignatura)`,
+    };
+  }
+
+  // If the assigned teacher has no cédula on file yet, allow Rectorado/Coordinador authorization
+  const assignedHasCedula = assignedTeachers.some((t) => Boolean(t.cedula.trim()));
+  if (!assignedHasCedula) {
+    const admin = verifyAdminAuthorizationPin(clean, teachers);
+    if (admin) {
+      return {
+        ok: true,
+        authorizedBy: `${admin.apellidosNombres} (${getRoleDisplayName(admin.defaultRole)})`,
+      };
+    }
+  }
+
+  const expectedNames =
+    assignedTeachers.length > 0
+      ? assignedTeachers.map((t) => t.apellidosNombres).join(' / ')
+      : 'Rectorado o Coordinación Académica';
+
+  return {
+    ok: false,
+    error: `Clave inválida. Se requiere la cédula del docente responsable (${expectedNames}).`,
+  };
+}
+
