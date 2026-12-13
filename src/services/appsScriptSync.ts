@@ -3,8 +3,9 @@ import { buildSheetsPayload } from './googleSheets';
 
 const LOCAL_URL_KEY = 'andes_apps_script_url_v1';
 
-// Optional: paste your deployed Apps Script Web App URL here if publishing without env vars
-const HARDCODED_APPS_SCRIPT_URL = '';
+// Connected institutional Google Apps Script Web App URL (24/7 free Google Sheets sync)
+const HARDCODED_APPS_SCRIPT_URL =
+  'https://script.google.com/macros/s/AKfycbxt2NdkgUScO3jnrv7_HKuYwZeX-gHF7Y_zVjXlqDPYJp4eBQEcws5GwyymbiO8dk9VkA/exec';
 
 export function isValidAppsScriptUrl(url: string): boolean {
   const trimmed = url.trim();
