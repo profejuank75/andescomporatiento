@@ -163,44 +163,58 @@ export function mapScoreToMinedecQualitative(avg1to4: number | null): {
   const cuantNum = Math.min(10, Math.max(1, Number((avg1to4 * 2.5).toFixed(1))));
   const cuant = Number.isInteger(cuantNum) ? `${cuantNum}` : cuantNum.toFixed(1);
 
-  if (avg1to4 >= 3.75) {
+  if (avg1to4 >= 3.8) {
     return {
       cuant,
       cualit: 'A+',
-      descriptor: 'Desarrollo socioemocional ejemplar (Siempre)',
+      descriptor: 'Desarrollo socioemocional ejemplar y constante (Siempre)',
     };
   }
-  if (avg1to4 >= 3.25) {
+  if (avg1to4 >= 3.5) {
     return {
       cuant,
-      cualit: 'A',
-      descriptor: 'Convivencia armónica y autorregulación consolidada',
+      cualit: 'A-',
+      descriptor: 'Convivencia armónica sobresaliente',
     };
   }
-  if (avg1to4 >= 2.75) {
+  if (avg1to4 >= 3.0) {
     return {
       cuant,
       cualit: 'B+',
       descriptor: 'Cumple frecuentemente los criterios de convivencia',
     };
   }
-  if (avg1to4 >= 2.25) {
+  if (avg1to4 >= 2.6) {
     return {
       cuant,
-      cualit: 'B',
-      descriptor: 'Desarrollo en proceso; requiere acompañamiento formativo',
+      cualit: 'B-',
+      descriptor: 'Desarrollo regular; cumple la mayoría de ocasiones',
     };
   }
-  if (avg1to4 >= 1.5) {
+  if (avg1to4 >= 2.2) {
     return {
       cuant,
-      cualit: 'C',
-      descriptor: 'Ocasional; requiere seguimiento tutoría y DECE',
+      cualit: 'C+',
+      descriptor: 'Desarrollo en proceso intermitente; requiere acompañamiento',
+    };
+  }
+  if (avg1to4 >= 1.8) {
+    return {
+      cuant,
+      cualit: 'C-',
+      descriptor: 'Ocasional; requiere seguimiento de tutoría y DECE',
+    };
+  }
+  if (avg1to4 >= 1.4) {
+    return {
+      cuant,
+      cualit: 'D+',
+      descriptor: 'Dificultad persistente; requiere plan de mejora',
     };
   }
   return {
     cuant,
-    cualit: 'D',
+    cualit: 'D-',
     descriptor: 'Alerta temprana; intervención psicopedagógica prioritaria',
   };
 }
@@ -336,10 +350,6 @@ export function canSessionEditSubjectDirectly(
     activeTeacher.superAdminKey === key
   ) {
     return true;
-  }
-
-  if (session.role !== 'docente' && session.role !== 'tutor') {
-    return false;
   }
 
   return activeTeacher.assignments.some(

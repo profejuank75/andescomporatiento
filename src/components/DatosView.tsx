@@ -260,7 +260,7 @@ export const DatosView: React.FC = () => {
                 Conversión en el Consolidado Institucional
               </div>
               <p className="text-xs text-slate-600 leading-relaxed">
-                El promedio de las asignaturas en escala 1–4 se expresa también en equivalencia cuantitativa de referencia (hasta 10) y cualitativa (A+, A, B+, B, C, D) únicamente para seguimiento formativo de tutoría y consejería estudiantil.
+                El promedio de las asignaturas en escala 1–4 se expresa también en equivalencia cuantitativa de referencia (hasta 10) y cualitativa (A+, A-, B+, B-, C+, C-, D+, D-) únicamente para seguimiento formativo de tutoría y consejería estudiantil.
               </p>
             </div>
           </div>

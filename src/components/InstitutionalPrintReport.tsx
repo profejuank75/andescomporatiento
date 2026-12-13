@@ -915,42 +915,11 @@ export const InstitutionalPrintReport: React.FC<InstitutionalPrintReportProps> =
 
           <div className="border-t border-slate-400 pt-1.5 grid grid-cols-4 items-center text-[8px] text-slate-700">
             <div className="flex items-center justify-center pr-2 border-r border-slate-900 h-9">
-              <svg
-                viewBox="0 0 180 54"
-                className="h-8 w-auto"
-                aria-label="Logo Unidad Educativa Andes College"
-              >
-                <path
-                  d="M14,42 C8,22 22,8 42,10 C32,14 23,26 24,42 Z"
-                  fill="#76B82A"
-                />
-                <path
-                  d="M26,34 L38,16 L47,26 L56,14 L68,30 C58,24 50,24 44,32 C38,26 32,28 26,34 Z"
-                  fill="#EA580C"
-                />
-                <circle cx="48" cy="11" r="4" fill="#F59E0B" />
-                <text
-                  x="72"
-                  y="31"
-                  fontFamily="Plus Jakarta Sans, sans-serif"
-                  fontWeight="800"
-                  fontSize="19"
-                  fill="#133A7C"
-                  letterSpacing="0.5"
-                >
-                  ANDES
-                </text>
-                <text
-                  x="110"
-                  y="44"
-                  fontFamily="DM Sans, sans-serif"
-                  fontWeight="600"
-                  fontSize="11"
-                  fill="#475569"
-                >
-                  college
-                </text>
-              </svg>
+              <img
+                src="/assets/aistudio/image_fa9bf052.png"
+                alt="Unidad Educativa Andes College"
+                className="h-8 w-8 object-contain"
+              />
             </div>
 
             <div className="px-2 text-center leading-tight border-r border-slate-900 h-9 flex flex-col justify-center">

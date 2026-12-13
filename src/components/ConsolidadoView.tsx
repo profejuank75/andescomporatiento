@@ -304,14 +304,6 @@ export const ConsolidadoView: React.FC<ConsolidadoViewProps> = ({
           <div className="flex flex-wrap items-center gap-2.5">
             <button
               type="button"
-              onClick={onSyncData}
-              className="px-3.5 py-2 text-xs sm:text-sm font-medium text-[#3F6212] bg-[#5B8C15]/10 border border-[#5B8C15]/30 hover:bg-[#5B8C15]/15 rounded-lg transition-colors flex items-center gap-1.5"
-            >
-              <RefreshCw className="w-4 h-4" />
-              <span>Sincronizar datos</span>
-            </button>
-            <button
-              type="button"
               onClick={() => setIsPrintPreviewOpen(true)}
               className="px-3.5 py-2 text-xs sm:text-sm font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors flex items-center gap-1.5"
             >
@@ -417,21 +409,45 @@ export const ConsolidadoView: React.FC<ConsolidadoViewProps> = ({
           <div className="flex flex-wrap gap-2">
             {courseSubjects.map((sub) => {
               const sheet = latestSheetsBySubject[sub];
+              const teacherAssign = teachers.find((t) =>
+                t.assignments.some(
+                  (a) => a.courseId === effectiveCourseId && a.subject === sub
+                )
+              );
+              const teacherPhone = teacherAssign?.telefono?.trim() || '0984403748';
+              const teacherName = teacherAssign?.apellidosNombres || 'Docente';
+              const courseLabel = currentCourseInfo.label;
+              const whatsappMsg = encodeURIComponent(
+                `Estimado/a ${teacherName}, le recordamos que aún se encuentra pendiente de registrar la hoja de calificación de comportamiento de ${sub} para ${courseLabel}. Por favor ingrese a la plataforma Andes College y guarde su información.`
+              );
+              const whatsappUrl = `https://wa.me/593${teacherPhone.replace(/^0/, '')}?text=${whatsappMsg}`;
+
               return (
                 <div
                   key={sub}
-                  className={`px-2.5 py-1 rounded-md border text-[11px] flex items-center gap-1.5 ${
+                  className={`px-2.5 py-1 rounded-md border text-[11px] flex items-center gap-2 ${
                     sheet
                       ? 'border-[#5B8C15]/40 bg-[#5B8C15]/8 text-[#3F6212]'
-                      : 'border-slate-200 bg-slate-50 text-slate-500'
+                      : 'border-amber-300 bg-amber-50 text-amber-950'
                   }`}
                 >
                   {sheet ? (
-                    <CheckCircle2 className="w-3 h-3 shrink-0" />
+                    <CheckCircle2 className="w-3 h-3 shrink-0 text-[#5B8C15]" />
                   ) : (
-                    <Clock className="w-3 h-3 shrink-0" />
+                    <Clock className="w-3 h-3 shrink-0 text-[#B45309]" />
                   )}
-                  <span className="truncate max-w-[220px]">{sub}</span>
+                  <span className="truncate max-w-[200px]">{sub}</span>
+                  {!sheet && (
+                    <a
+                      href={whatsappUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      title={`Enviar WhatsApp a ${teacherName} (${teacherPhone})`}
+                      className="ml-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-semibold transition-colors"
+                    >
+                      <span>WhatsApp</span>
+                    </a>
+                  )}
                 </div>
               );
             })}

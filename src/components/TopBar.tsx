@@ -35,9 +35,14 @@ export const TopBar: React.FC<TopBarProps> = ({
           <button
             type="button"
             onClick={() => onSelectTab('datos')}
-            className="font-display text-lg sm:text-xl font-bold tracking-tight text-[#133A7C] whitespace-nowrap shrink-0 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#133A7C]/40 rounded"
+            className="flex items-center gap-2 font-display text-lg sm:text-xl font-bold tracking-tight text-[#133A7C] whitespace-nowrap shrink-0 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#133A7C]/40 rounded"
           >
-            Andes College
+            <img
+              src="/assets/aistudio/image_fa9bf052.png"
+              alt="Andes College"
+              className="h-8 w-8 object-contain rounded-full shadow-sm"
+            />
+            <span>Andes College</span>
           </button>
 
           {/* Zone 2: Clean single-line navigation links */}
