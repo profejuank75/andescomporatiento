@@ -236,6 +236,16 @@ export function downloadCsv(filename: string, rows: string[][]): void {
   URL.revokeObjectURL(url);
 }
 
+export function sheetHasAnyScores(sheet?: EvaluationSheet | null): boolean {
+  if (!sheet || !sheet.scores) return false;
+  return Object.values(sheet.scores).some((sc) =>
+    SKILL_KEYS.some((key) => {
+      const val = sc?.[key];
+      return typeof val === 'number' && val >= 1 && val <= 4;
+    })
+  );
+}
+
 export function getLatestSheetsBySubjectForPeriod(
   sheets: EvaluationSheet[],
   courseId: string,
@@ -249,7 +259,8 @@ export function getLatestSheetsBySubjectForPeriod(
         s.courseId === courseId &&
         s.schoolYear === schoolYear &&
         s.trimester === trimester &&
-        (!maxDate || s.date <= maxDate)
+        (!maxDate || s.date <= maxDate) &&
+        sheetHasAnyScores(s)
     )
     .sort((a, b) => a.date.localeCompare(b.date));
 

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Calendar,
   CheckCircle2,
@@ -36,6 +36,7 @@ import {
   computeStudentRowAverage,
   downloadCsv,
   scoreToScaleCode,
+  sheetHasAnyScores,
   SKILL_KEYS,
 } from '../utils/evaluation';
 
@@ -53,7 +54,7 @@ interface CalificacionViewProps {
   onChangeDate: (val: string) => void;
   onChangeCourseId: (val: CourseId) => void;
   onSaveSheet: (sheet: EvaluationSheet) => void;
-  onSyncData: () => void;
+  onSyncData: (pendingSheet?: EvaluationSheet) => Promise<void> | void;
 }
 
 export const CalificacionView: React.FC<CalificacionViewProps> = ({
@@ -87,6 +88,9 @@ export const CalificacionView: React.FC<CalificacionViewProps> = ({
   const [expandedStudentId, setExpandedStudentId] = useState<string | null>(null);
   const [saveFeedback, setSaveFeedback] = useState<string | null>(null);
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
+  const [isSyncing, setIsSyncing] = useState(false);
+  const lastLoadedContextRef = useRef<string | null>(null);
+  const hasUnsavedChangesRef = useRef(false);
 
   // Ensure selectedSubject is valid for the active course's carga horaria
   useEffect(() => {
@@ -117,7 +121,8 @@ export const CalificacionView: React.FC<CalificacionViewProps> = ({
           sh.schoolYear === selectedSchoolYear &&
           sh.trimester === selectedTrimester &&
           sh.courseId === selectedCourseId &&
-          sh.subject === selectedSubject
+          sh.subject === selectedSubject &&
+          sheetHasAnyScores(sh)
       )
       .map((sh) => sh.date)
       .sort((a, b) => b.localeCompare(a));
@@ -135,13 +140,21 @@ export const CalificacionView: React.FC<CalificacionViewProps> = ({
     [selectedSchoolYear, selectedTrimester, selectedDate, selectedCourseId, selectedSubject]
   );
 
-  // Sync draftScores whenever context switches
+  // Sync draftScores whenever context switches (never overwrite unsaved edits during background sync)
   useEffect(() => {
     const existing = sheets.find((s) => s.id === currentSheetId);
-    if (existing) {
+    const contextChanged = lastLoadedContextRef.current !== currentSheetId;
+
+    if (!contextChanged && hasUnsavedChangesRef.current) {
+      return;
+    }
+
+    lastLoadedContextRef.current = currentSheetId;
+
+    if (existing && sheetHasAnyScores(existing)) {
       setDraftScores(existing.scores);
       setSelectedTeacherName(existing.teacherName);
-    } else {
+    } else if (contextChanged) {
       setDraftScores({});
       const matchedTeacher =
         getTeacherForCourseSubject(selectedCourseId, selectedSubject, teachers) ??
@@ -151,8 +164,12 @@ export const CalificacionView: React.FC<CalificacionViewProps> = ({
         setSelectedTeacherName(matchedTeacher.apellidosNombres);
       }
     }
-    setHasUnsavedChanges(false);
-    setSaveFeedback(null);
+
+    if (contextChanged) {
+      hasUnsavedChangesRef.current = false;
+      setHasUnsavedChanges(false);
+      setSaveFeedback(null);
+    }
   }, [currentSheetId, sheets, teachers, selectedCourseId, selectedSubject, session.userName]);
 
   // Expand first student on mobile by default
@@ -162,6 +179,11 @@ export const CalificacionView: React.FC<CalificacionViewProps> = ({
     }
   }, [courseStudents, expandedStudentId]);
 
+  const markUnsaved = () => {
+    hasUnsavedChangesRef.current = true;
+    setHasUnsavedChanges(true);
+  };
+
   const handleScoreChange = (studentId: string, skillKey: SkillKey, rawValue: string) => {
     const trimmed = rawValue.trim();
     if (trimmed === '') {
@@ -170,7 +192,7 @@ export const CalificacionView: React.FC<CalificacionViewProps> = ({
         delete studentMap[skillKey];
         return { ...prev, [studentId]: studentMap };
       });
-      setHasUnsavedChanges(true);
+      markUnsaved();
       return;
     }
 
@@ -185,7 +207,7 @@ export const CalificacionView: React.FC<CalificacionViewProps> = ({
           [skillKey]: num as ScoreValue,
         },
       }));
-      setHasUnsavedChanges(true);
+      markUnsaved();
     }
   };
 
@@ -197,7 +219,7 @@ export const CalificacionView: React.FC<CalificacionViewProps> = ({
         [skillKey]: val,
       },
     }));
-    setHasUnsavedChanges(true);
+    markUnsaved();
   };
 
   const handleQuickFill = (score: ScoreValue, onlyEmpty: boolean) => {
@@ -214,17 +236,27 @@ export const CalificacionView: React.FC<CalificacionViewProps> = ({
       }
       return next;
     });
-    setHasUnsavedChanges(true);
+    markUnsaved();
   };
 
   const handleClearAll = () => {
     setDraftScores({});
-    setHasUnsavedChanges(true);
+    markUnsaved();
   };
 
-  const handleSave = () => {
+  const buildDraftSheet = (): EvaluationSheet => {
     const teacher = teachers.find((t) => t.apellidosNombres === selectedTeacherName);
-    const sheet: EvaluationSheet = {
+    const cleanedScores: Record<string, StudentSkillScores> = {};
+    for (const [studentId, sc] of Object.entries(draftScores)) {
+      const hasVal = SKILL_KEYS.some((k) => {
+        const v = sc?.[k];
+        return typeof v === 'number' && v >= 1 && v <= 4;
+      });
+      if (hasVal) {
+        cleanedScores[studentId] = sc;
+      }
+    }
+    return {
       id: currentSheetId,
       schoolYear: selectedSchoolYear,
       trimester: selectedTrimester,
@@ -234,12 +266,41 @@ export const CalificacionView: React.FC<CalificacionViewProps> = ({
       subject: selectedSubject,
       teacherName: selectedTeacherName,
       teacherCedula: teacher?.cedula ?? '',
-      scores: draftScores,
+      scores: cleanedScores,
       updatedAt: new Date().toISOString(),
     };
+  };
+
+  const handleSave = () => {
+    const sheet = buildDraftSheet();
+    if (!sheetHasAnyScores(sheet) && !sheets.some((s) => s.id === currentSheetId)) {
+      setSaveFeedback('Ingresa al menos una nota (1–4)');
+      return;
+    }
     onSaveSheet(sheet);
+    hasUnsavedChangesRef.current = false;
     setHasUnsavedChanges(false);
     setSaveFeedback(`Guardado (${selectedDate})`);
+  };
+
+  const handleSyncFromCalificacion = async () => {
+    if (isSyncing) return;
+    const sheet = buildDraftSheet();
+    const hasScores = sheetHasAnyScores(sheet);
+    try {
+      setIsSyncing(true);
+      if (hasScores) {
+        onSaveSheet(sheet);
+        hasUnsavedChangesRef.current = false;
+        setHasUnsavedChanges(false);
+        await onSyncData(sheet);
+        setSaveFeedback(`Guardado y sincronizado (${selectedDate})`);
+      } else {
+        await onSyncData();
+      }
+    } finally {
+      setIsSyncing(false);
+    }
   };
 
   const columnAverages = useMemo(
@@ -351,11 +412,12 @@ export const CalificacionView: React.FC<CalificacionViewProps> = ({
             )}
             <button
               type="button"
-              onClick={onSyncData}
-              className="px-3.5 py-2 text-xs sm:text-sm font-medium text-[#3F6212] bg-[#5B8C15]/10 border border-[#5B8C15]/30 hover:bg-[#5B8C15]/15 rounded-lg transition-colors flex items-center gap-1.5"
+              disabled={isSyncing}
+              onClick={handleSyncFromCalificacion}
+              className="px-3.5 py-2 text-xs sm:text-sm font-medium text-[#3F6212] bg-[#5B8C15]/10 border border-[#5B8C15]/30 hover:bg-[#5B8C15]/15 rounded-lg transition-colors flex items-center gap-1.5 disabled:opacity-60"
             >
-              <RefreshCw className="w-4 h-4" />
-              <span>Sincronizar datos</span>
+              <RefreshCw className={`w-4 h-4 ${isSyncing ? 'animate-spin' : ''}`} />
+              <span>{isSyncing ? 'Sincronizando...' : 'Sincronizar datos'}</span>
             </button>
             <button
               type="button"
@@ -814,6 +876,47 @@ export const CalificacionView: React.FC<CalificacionViewProps> = ({
           );
         })}
       </section>
+
+      {/* Bottom Save & Sync Bar for quick access after grading */}
+      {courseStudents.length > 0 && (
+        <section className="no-print bg-white border border-slate-200 rounded-xl p-4 sm:px-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="text-xs text-slate-600">
+            {hasUnsavedChanges ? (
+              <span className="font-semibold text-[#B45309]">
+                Tienes calificaciones sin guardar en {selectedSubject}.
+              </span>
+            ) : saveFeedback ? (
+              <span className="font-semibold text-[#4D7C0F] inline-flex items-center gap-1.5">
+                <CheckCircle2 className="w-4 h-4" />
+                <span>{saveFeedback}</span>
+              </span>
+            ) : (
+              <span>
+                Recuerda guardar o sincronizar al terminar de calificar {selectedSubject}.
+              </span>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={handleSave}
+              className="px-4 py-2 text-xs sm:text-sm font-medium text-white bg-[#133A7C] hover:bg-[#0C2552] rounded-lg transition-colors flex items-center gap-1.5"
+            >
+              <Save className="w-4 h-4" />
+              <span>Guardar Hoja</span>
+            </button>
+            <button
+              type="button"
+              disabled={isSyncing}
+              onClick={handleSyncFromCalificacion}
+              className="px-3.5 py-2 text-xs sm:text-sm font-medium text-[#3F6212] bg-[#5B8C15]/10 border border-[#5B8C15]/30 hover:bg-[#5B8C15]/15 rounded-lg transition-colors flex items-center gap-1.5 disabled:opacity-60"
+            >
+              <RefreshCw className={`w-4 h-4 ${isSyncing ? 'animate-spin' : ''}`} />
+              <span>{isSyncing ? 'Sincronizando...' : 'Sincronizar datos'}</span>
+            </button>
+          </div>
+        </section>
+      )}
 
       {/* Bottom Summary: Distribution by Sex & Skill Bar Chart (matching PDF) */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-6">

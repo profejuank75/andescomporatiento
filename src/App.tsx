@@ -301,9 +301,17 @@ export default function App() {
 
   // Calificación sync never shows Google Sign-In popup; always saves silently to central store
   // / Google Apps Script (and pushes via OAuth if Juan's session is active).
-  const handleCalificacionSyncClick = async () => {
-    await pushStateToServer(students, sheets, linkedSheet);
-    await trySilentRemoteSync(students, sheets);
+  const handleCalificacionSyncClick = async (pendingSheet?: EvaluationSheet) => {
+    let nextSheets = sheets;
+    if (pendingSheet) {
+      const exists = sheets.some((s) => s.id === pendingSheet.id);
+      nextSheets = exists
+        ? sheets.map((s) => (s.id === pendingSheet.id ? pendingSheet : s))
+        : [...sheets, pendingSheet];
+      setSheets(nextSheets);
+    }
+    await pushStateToServer(students, nextSheets, linkedSheet);
+    await trySilentRemoteSync(students, nextSheets);
     showNotice('Datos sincronizados');
   };
 

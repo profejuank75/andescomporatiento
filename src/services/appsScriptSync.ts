@@ -1,4 +1,5 @@
 import { EvaluationSheet, Student, Teacher } from '../types';
+import { sheetHasAnyScores } from '../utils/evaluation';
 import { buildSheetsPayload } from './googleSheets';
 
 const LOCAL_URL_KEY = 'andes_apps_script_url_v1';
@@ -56,9 +57,11 @@ export function mergeEvaluationSheets(
   const byId = new Map<string, EvaluationSheet>();
 
   for (const s of remoteSheets) {
+    if (!sheetHasAnyScores(s)) continue;
     byId.set(s.id, s);
   }
   for (const s of localSheets) {
+    if (!sheetHasAnyScores(s)) continue;
     const existing = byId.get(s.id);
     if (!existing) {
       byId.set(s.id, s);
