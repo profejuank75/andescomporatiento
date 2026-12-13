@@ -360,7 +360,7 @@ export const INITIAL_TEACHERS: Teacher[] = [
   {
     id: 'doc-12',
     apellidosNombres: 'MAÑAY SAMPEDRO DANIELA ALEXANDRA',
-    cedula: '',
+    cedula: '0605331529',
     telefono: '0991644498',
     correo: 'daniela.manay@andescollege.edu.ec',
     defaultRole: 'docente',
@@ -397,6 +397,7 @@ export const INITIAL_TEACHERS: Teacher[] = [
     correo: 'juan.montenegro@andescollege.edu.ec',
     defaultRole: 'coordinador',
     tutorCourseId: '10mo-egb',
+    superAdminKey: 'Andes1611',
     assignments: [
       { courseId: '1ro-egb', paralelo: 'A', subject: 'Computación', weeklyHours: 2 },
       { courseId: '3ro-egb', paralelo: 'A', subject: 'Computación', weeklyHours: 2 },
@@ -436,6 +437,7 @@ export const INITIAL_TEACHERS: Teacher[] = [
     telefono: '',
     correo: 'secretaria@andescollege.edu.ec',
     defaultRole: 'secretaria',
+    accessKey: 'andes2027',
     assignments: [],
   },
   {

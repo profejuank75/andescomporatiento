@@ -58,6 +58,8 @@ export interface Teacher {
   correo: string;
   defaultRole: UserRole;
   tutorCourseId?: CourseId;
+  accessKey?: string;
+  superAdminKey?: string;
   assignments: CourseSubjectAssignment[];
 }
 
@@ -111,6 +113,7 @@ export interface ActiveSession {
   userName: string;
   cedula: string;
   tutorCourseId?: CourseId;
+  isSuperAdmin?: boolean;
 }
 
 export interface LinkedSpreadsheet {

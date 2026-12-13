@@ -167,8 +167,13 @@ export const RoleModal: React.FC<RoleModalProps> = ({
     onSwitchSession({
       role: selectedRole,
       userName: selectedTeacher.apellidosNombres,
-      cedula: selectedTeacher.cedula.trim() || cedulaPin.trim(),
+      cedula: check.isSuperAdmin
+        ? selectedTeacher.superAdminKey ?? cedulaPin.trim()
+        : selectedTeacher.cedula.trim() ||
+          selectedTeacher.accessKey?.trim() ||
+          cedulaPin.trim(),
       tutorCourseId: selectedRole === 'tutor' ? selectedCourseId : undefined,
+      isSuperAdmin: Boolean(check.isSuperAdmin),
     });
     onClose();
   };
@@ -178,6 +183,7 @@ export const RoleModal: React.FC<RoleModalProps> = ({
       role: 'docente',
       userName: 'Docente Andes College',
       cedula: '',
+      isSuperAdmin: false,
     });
     onClose();
   };
@@ -295,14 +301,18 @@ export const RoleModal: React.FC<RoleModalProps> = ({
             </div>
           </div>
 
-          {/* Step 2: Mandatory Cédula Key Input */}
+          {/* Step 2: Mandatory Cédula / Access Key Input */}
           <div className="space-y-1.5">
             <label
               htmlFor="session-cedula-pin"
               className="block text-xs font-semibold text-slate-700"
             >
               {isRoleOverridden
-                ? 'Clave de autorización (Cédula de Rectorado o Coordinación)'
+                ? 'Clave de autorización (Cédula directiva o clave de Superadministrador)'
+                : selectedTeacher?.superAdminKey
+                ? 'Clave de acceso (Tu cédula o clave de Superadministrador)'
+                : selectedTeacher?.accessKey
+                ? 'Clave de acceso institucional'
                 : selectedTeacher?.cedula.trim()
                 ? 'Clave de acceso (Número de cédula del integrante)'
                 : 'Clave temporal (Cédula de Rectorado o Coordinación Académica)'}
@@ -312,20 +322,24 @@ export const RoleModal: React.FC<RoleModalProps> = ({
               <input
                 id="session-cedula-pin"
                 type={showPin ? 'text' : 'password'}
-                inputMode="numeric"
+                inputMode="text"
                 autoComplete="off"
                 value={cedulaPin}
                 onChange={(e) => {
-                  setCedulaPin(e.target.value.replace(/\D/g, ''));
+                  setCedulaPin(e.target.value);
                   setErrorMsg(null);
                 }}
-                placeholder="Ingresa los dígitos de tu cédula"
+                placeholder={
+                  selectedTeacher?.accessKey || selectedTeacher?.superAdminKey
+                    ? 'Ingresa tu clave de acceso'
+                    : 'Ingresa los dígitos de tu cédula'
+                }
                 className="w-full pl-9 pr-10 py-2.5 text-sm font-mono border border-slate-300 rounded-lg bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#133A7C]/30 focus:border-[#133A7C]"
               />
               <button
                 type="button"
                 onClick={() => setShowPin((v) => !v)}
-                aria-label={showPin ? 'Ocultar cédula' : 'Mostrar cédula'}
+                aria-label={showPin ? 'Ocultar clave' : 'Mostrar clave'}
                 className="p-1.5 text-slate-400 hover:text-slate-700 absolute right-2 top-1/2 -translate-y-1/2 rounded"
               >
                 {showPin ? (
@@ -335,11 +349,13 @@ export const RoleModal: React.FC<RoleModalProps> = ({
                 )}
               </button>
             </div>
-            {!selectedTeacher?.cedula.trim() && !isRoleOverridden && (
-              <p className="text-[11px] text-[#B45309]">
-                Este integrante aún no tiene cédula registrada en nómina; requiere clave de Rectorado o Coordinación para ingresar.
-              </p>
-            )}
+            {!selectedTeacher?.cedula.trim() &&
+              !selectedTeacher?.accessKey?.trim() &&
+              !isRoleOverridden && (
+                <p className="text-[11px] text-[#B45309]">
+                  Este integrante aún no tiene cédula registrada en nómina; requiere clave de Rectorado o Coordinación para ingresar.
+                </p>
+              )}
           </div>
 
           {errorMsg && (

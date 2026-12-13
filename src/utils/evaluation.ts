@@ -298,17 +298,21 @@ export function isSessionIdentified(
   session: ActiveSession,
   teachers: Teacher[]
 ): boolean {
-  if (!session.cedula.trim()) return false;
-  return teachers.some(
-    (t) =>
-      t.apellidosNombres === session.userName &&
-      (!t.cedula.trim() || t.cedula.trim() === session.cedula.trim())
-  );
+  const key = session.cedula.trim();
+  if (!key && !session.isSuperAdmin) return false;
+  return teachers.some((t) => {
+    if (t.apellidosNombres !== session.userName) return false;
+    if (session.isSuperAdmin && t.superAdminKey && t.superAdminKey === key) {
+      return true;
+    }
+    const validKey = t.cedula.trim() || t.accessKey?.trim() || '';
+    return Boolean(validKey) && validKey === key;
+  });
 }
 
 /**
  * Only an identified teacher/tutor directly assigned to the selected (courseId, subject)
- * can modify and save scores without requesting authorization.
+ * — or a verified Superadministrador — can modify and save scores without extra authorization.
  * Rectorado, Coordinación, DECE, Secretaría, or teachers from other subjects
  * must view in read-only mode unless authorized.
  */
@@ -318,19 +322,38 @@ export function canSessionEditSubjectDirectly(
   subject: string,
   teachers: Teacher[]
 ): boolean {
-  if (session.role !== 'docente' && session.role !== 'tutor') {
-    return false;
-  }
-  if (!session.cedula.trim()) {
-    return false;
-  }
+  const key = session.cedula.trim();
+  if (!key) return false;
+
   const activeTeacher = teachers.find(
     (t) => t.apellidosNombres === session.userName
   );
   if (!activeTeacher) return false;
+
+  if (
+    session.isSuperAdmin &&
+    activeTeacher.superAdminKey &&
+    activeTeacher.superAdminKey === key
+  ) {
+    return true;
+  }
+
+  if (session.role !== 'docente' && session.role !== 'tutor') {
+    return false;
+  }
+
   return activeTeacher.assignments.some(
     (a) => a.courseId === courseId && a.subject === subject
   );
+}
+
+export function verifySuperAdminKey(
+  pin: string,
+  teachers: Teacher[]
+): Teacher | null {
+  const clean = pin.trim();
+  if (!clean) return null;
+  return teachers.find((t) => t.superAdminKey === clean) ?? null;
 }
 
 export function verifyAdminAuthorizationPin(
@@ -342,8 +365,9 @@ export function verifyAdminAuthorizationPin(
   return (
     teachers.find(
       (t) =>
-        (t.defaultRole === 'rectorado' || t.defaultRole === 'coordinador') &&
-        t.cedula.trim() === clean
+        t.superAdminKey === clean ||
+        ((t.defaultRole === 'rectorado' || t.defaultRole === 'coordinador') &&
+          t.cedula.trim() === clean)
     ) ?? null
   );
 }
@@ -353,14 +377,17 @@ export function verifyTeacherProfilePin(
   teacher: Teacher,
   teachers: Teacher[],
   requiresAdminOverride: boolean
-): { ok: boolean; error?: string } {
+): { ok: boolean; isSuperAdmin?: boolean; error?: string } {
   const clean = pin.trim();
   if (!clean) {
     return {
       ok: false,
-      error: 'Ingresa tu número de cédula como clave de acceso.',
+      error: 'Ingresa tu número de cédula o clave de acceso.',
     };
   }
+
+  const isMatchedSuperAdmin =
+    Boolean(teacher.superAdminKey) && clean === teacher.superAdminKey;
 
   if (requiresAdminOverride) {
     const admin = verifyAdminAuthorizationPin(clean, teachers);
@@ -368,33 +395,43 @@ export function verifyTeacherProfilePin(
       return {
         ok: false,
         error:
-          'Para cambiar rol o curso manualmente se requiere la cédula de Rectorado o Coordinación Académica.',
+          'Para cambiar rol o curso manualmente se requiere la cédula de Rectorado, Coordinación o clave de Superadministrador.',
       };
     }
-    return { ok: true };
+    return {
+      ok: true,
+      isSuperAdmin:
+        isMatchedSuperAdmin || Boolean(verifySuperAdminKey(clean, teachers)),
+    };
   }
 
-  const teacherCedula = teacher.cedula.trim();
-  if (teacherCedula) {
-    if (clean !== teacherCedula) {
+  if (isMatchedSuperAdmin) {
+    return { ok: true, isSuperAdmin: true };
+  }
+
+  const expectedKey = teacher.cedula.trim() || teacher.accessKey?.trim() || '';
+  if (expectedKey) {
+    if (clean !== expectedKey) {
       return {
         ok: false,
-        error: 'Cédula incorrecta. Verifica tu número de cédula para ingresar.',
+        error: teacher.accessKey
+          ? 'Clave incorrecta. Verifica tu contraseña de acceso.'
+          : 'Cédula incorrecta. Verifica tu número de cédula para ingresar.',
       };
     }
-    return { ok: true };
+    return { ok: true, isSuperAdmin: false };
   }
 
-  // Fallback only when a staff member does not yet have a cédula registered in seed data
+  // Fallback only when a staff member does not yet have a cédula or accessKey
   const admin = verifyAdminAuthorizationPin(clean, teachers);
   if (!admin) {
     return {
       ok: false,
       error:
-        'Este perfil aún no tiene cédula registrada. Solicita la cédula de Rectorado o Coordinación para ingresar.',
+        'Este perfil aún no tiene clave registrada. Solicita la clave de Rectorado o Coordinación para ingresar.',
     };
   }
-  return { ok: true };
+  return { ok: true, isSuperAdmin: false };
 }
 
 export function verifyGradeEditAuthorization(
@@ -407,7 +444,15 @@ export function verifyGradeEditAuthorization(
   if (!clean) {
     return {
       ok: false,
-      error: 'Ingresa la cédula de autorización del docente responsable.',
+      error: 'Ingresa la cédula del docente responsable o clave de autorización.',
+    };
+  }
+
+  const superAdmin = verifySuperAdminKey(clean, teachers);
+  if (superAdmin) {
+    return {
+      ok: true,
+      authorizedBy: `${superAdmin.apellidosNombres} (Superadministrador)`,
     };
   }
 
@@ -416,9 +461,10 @@ export function verifyGradeEditAuthorization(
     subject,
     teachers
   );
-  const matchingAssigned = assignedTeachers.find(
-    (t) => t.cedula.trim() && t.cedula.trim() === clean
-  );
+  const matchingAssigned = assignedTeachers.find((t) => {
+    const k = t.cedula.trim() || t.accessKey?.trim() || '';
+    return Boolean(k) && k === clean;
+  });
   if (matchingAssigned) {
     return {
       ok: true,
@@ -427,8 +473,10 @@ export function verifyGradeEditAuthorization(
   }
 
   // If the assigned teacher has no cédula on file yet, allow Rectorado/Coordinador authorization
-  const assignedHasCedula = assignedTeachers.some((t) => Boolean(t.cedula.trim()));
-  if (!assignedHasCedula) {
+  const assignedHasKey = assignedTeachers.some((t) =>
+    Boolean(t.cedula.trim() || t.accessKey?.trim())
+  );
+  if (!assignedHasKey) {
     const admin = verifyAdminAuthorizationPin(clean, teachers);
     if (admin) {
       return {
@@ -445,7 +493,7 @@ export function verifyGradeEditAuthorization(
 
   return {
     ok: false,
-    error: `Clave inválida. Se requiere la cédula del docente responsable (${expectedNames}).`,
+    error: `Clave inválida. Se requiere la cédula del docente responsable (${expectedNames}) o clave de Superadministrador.`,
   };
 }
 

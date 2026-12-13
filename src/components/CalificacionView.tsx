@@ -679,6 +679,13 @@ export const CalificacionView: React.FC<CalificacionViewProps> = ({
               )}
             </div>
           </div>
+        ) : session.isSuperAdmin ? (
+          <div className="rounded-lg border border-[#133A7C]/30 bg-[#133A7C]/5 px-4 py-2.5 flex items-center gap-2 text-xs text-[#133A7C]">
+            <ShieldCheck className="w-4 h-4 shrink-0" />
+            <span>
+              <strong>Modo Superadministrador activo ({session.userName})</strong> · Tienes permiso directo para modificar y guardar cualquier hoja o dato.
+            </span>
+          </div>
         ) : (
           isAuthorizedOverride &&
           authorizedGrant && (
@@ -1254,19 +1261,19 @@ export const CalificacionView: React.FC<CalificacionViewProps> = ({
 
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Clave de autorización (Cédula del Docente de la asignatura)
+                  Clave de autorización (Cédula del docente o Superadministrador)
                 </label>
                 <div className="relative">
                   <input
                     type={showAuthPin ? 'text' : 'password'}
-                    inputMode="numeric"
+                    inputMode="text"
                     autoComplete="off"
                     value={authPin}
                     onChange={(e) => {
-                      setAuthPin(e.target.value.replace(/\D/g, ''));
+                      setAuthPin(e.target.value);
                       setAuthError(null);
                     }}
-                    placeholder="Ingresa la cédula del docente responsable"
+                    placeholder="Cédula del docente o clave de autorización"
                     className="w-full pl-3 pr-10 py-2.5 text-sm font-mono border border-slate-300 rounded-lg bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#133A7C]/30"
                   />
                   <button
