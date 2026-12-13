@@ -1,6 +1,15 @@
 import React, { useState } from 'react';
 import { User } from 'firebase/auth';
-import { CheckCircle2, RefreshCw, X } from 'lucide-react';
+import { Check, CheckCircle2, Copy, ExternalLink, RefreshCw, X } from 'lucide-react';
+import {
+  getAppsScriptUrl,
+  GOOGLE_APPS_SCRIPT_CODE,
+  isValidAppsScriptUrl,
+  loadStateFromAppsScript,
+  pingAppsScript,
+  setSavedAppsScriptUrl,
+  syncStateToAppsScript,
+} from '../services/appsScriptSync';
 import {
   getWorkspaceAccessToken,
   signInWithGoogleWorkspace,
@@ -27,6 +36,8 @@ interface SyncDataModalProps {
   onSyncComplete: (message: string) => void;
 }
 
+type SyncMode = 'apps_script' | 'google_oauth';
+
 export const SyncDataModal: React.FC<SyncDataModalProps> = ({
   isOpen,
   onClose,
@@ -41,12 +52,118 @@ export const SyncDataModal: React.FC<SyncDataModalProps> = ({
   onAuthChange,
   onSyncComplete,
 }) => {
+  const configuredEnvOrSavedUrl = getAppsScriptUrl();
+  const [mode, setMode] = useState<SyncMode>(
+    configuredEnvOrSavedUrl || !hasToken ? 'apps_script' : 'google_oauth'
+  );
+  const [scriptUrlInput, setScriptUrlInput] = useState<string>(configuredEnvOrSavedUrl);
+  const [showGuide, setShowGuide] = useState<boolean>(!configuredEnvOrSavedUrl);
+  const [copiedCode, setCopiedCode] = useState<boolean>(false);
   const [isBusy, setIsBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
   if (!isOpen) return null;
 
   const preview = buildSheetsPayload(students, teachers, sheets);
+  const activeScriptUrl = getAppsScriptUrl();
+
+  const handleCopyCode = async () => {
+    try {
+      await navigator.clipboard.writeText(GOOGLE_APPS_SCRIPT_CODE);
+      setCopiedCode(true);
+      window.setTimeout(() => setCopiedCode(false), 2500);
+    } catch {
+      setErrorMsg('No se pudo copiar automáticamente. Selecciona el texto manualmente.');
+    }
+  };
+
+  const handleSaveAndTestAppsScript = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = scriptUrlInput.trim();
+    if (!isValidAppsScriptUrl(trimmed)) {
+      setErrorMsg(
+        'Ingresa un enlace válido de Google Apps Script (debe terminar en /exec).'
+      );
+      return;
+    }
+
+    try {
+      setIsBusy(true);
+      setErrorMsg(null);
+      setStatusMsg(null);
+      const ping = await pingAppsScript(trimmed);
+      setSavedAppsScriptUrl(trimmed);
+      if (ping.spreadsheetUrl) {
+        onSetLinkedSheet({
+          id: 'apps-script',
+          name: ping.spreadsheetName || 'Andes College - Google Sheets',
+          url: ping.spreadsheetUrl,
+          lastSyncedAt: new Date().toISOString(),
+        });
+      }
+      setShowGuide(false);
+      setStatusMsg(
+        `Conectado con "${ping.spreadsheetName || 'Google Sheets'}". Ahora puedes sincronizar.`
+      );
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'No se pudo conectar con Apps Script.'
+      );
+    } finally {
+      setIsBusy(false);
+    }
+  };
+
+  const handleSyncAppsScript = async () => {
+    const url = getAppsScriptUrl() || scriptUrlInput.trim();
+    if (!url) {
+      setErrorMsg('Primero configura el enlace de Google Apps Script.');
+      return;
+    }
+
+    try {
+      setIsBusy(true);
+      setErrorMsg(null);
+      const res = await syncStateToAppsScript(url, students, teachers, sheets);
+      onImportFromSheets(students, res.mergedSheets);
+      if (res.spreadsheetUrl) {
+        onSetLinkedSheet({
+          id: 'apps-script',
+          name: res.spreadsheetName || 'Andes College - Google Sheets',
+          url: res.spreadsheetUrl,
+          lastSyncedAt: res.updatedAt,
+        });
+      }
+      onSyncComplete('Datos sincronizados con Google Sheets');
+      onClose();
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'No se pudo sincronizar con Google Sheets.'
+      );
+    } finally {
+      setIsBusy(false);
+    }
+  };
+
+  const handleLoadFromAppsScript = async () => {
+    const url = getAppsScriptUrl() || scriptUrlInput.trim();
+    if (!url) return;
+    try {
+      setIsBusy(true);
+      setErrorMsg(null);
+      const remote = await loadStateFromAppsScript(url);
+      onImportFromSheets(remote.students, remote.sheets);
+      onSyncComplete('Datos consultados desde Google Sheets');
+      onClose();
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'No se pudieron consultar los datos.'
+      );
+    } finally {
+      setIsBusy(false);
+    }
+  };
 
   const handleSignIn = async () => {
     try {
@@ -65,7 +182,7 @@ export const SyncDataModal: React.FC<SyncDataModalProps> = ({
     }
   };
 
-  const handleConfirmSync = async () => {
+  const handleConfirmSyncOAuth = async () => {
     const token = getWorkspaceAccessToken();
     if (!token) {
       setErrorMsg('Autoriza tu sesión para completar la sincronización.');
@@ -77,7 +194,7 @@ export const SyncDataModal: React.FC<SyncDataModalProps> = ({
       setErrorMsg(null);
       const result = await autoSyncToInstitutionalSheet(
         token,
-        linkedSheet,
+        linkedSheet && linkedSheet.id !== 'apps-script' ? linkedSheet : null,
         students,
         teachers,
         sheets
@@ -89,7 +206,7 @@ export const SyncDataModal: React.FC<SyncDataModalProps> = ({
       const msg = err instanceof Error ? err.message : '';
       if (msg.toLowerCase().includes('insufficient authentication scopes')) {
         setErrorMsg(
-          'Falta marcar la casilla de permiso al iniciar sesión. Haz clic en "Volver a autorizar" y marca la casilla solicitada.'
+          'Falta marcar la casilla de permiso al iniciar sesión. Haz clic en "Sign in with Google" y marca la casilla solicitada.'
         );
         onAuthChange(googleUser, null);
       } else {
@@ -100,9 +217,9 @@ export const SyncDataModal: React.FC<SyncDataModalProps> = ({
     }
   };
 
-  const handleRestoreBackup = async () => {
+  const handleRestoreBackupOAuth = async () => {
     const token = getWorkspaceAccessToken();
-    if (!token || !linkedSheet) return;
+    if (!token || !linkedSheet || linkedSheet.id === 'apps-script') return;
     try {
       setIsBusy(true);
       setErrorMsg(null);
@@ -126,7 +243,7 @@ export const SyncDataModal: React.FC<SyncDataModalProps> = ({
       aria-modal="true"
       aria-labelledby="sync-modal-title"
     >
-      <div className="bg-white border border-slate-200 rounded-xl w-full max-w-md overflow-hidden">
+      <div className="bg-white border border-slate-200 rounded-xl w-full max-w-lg overflow-hidden">
         <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
           <h2 id="sync-modal-title" className="font-display text-base font-bold text-slate-900">
             Sincronizar datos
@@ -141,15 +258,190 @@ export const SyncDataModal: React.FC<SyncDataModalProps> = ({
           </button>
         </div>
 
-        <div className="p-6 space-y-5">
+        <div className="px-6 pt-4">
+          <div className="grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-lg text-xs font-medium">
+            <button
+              type="button"
+              onClick={() => {
+                setMode('apps_script');
+                setErrorMsg(null);
+              }}
+              className={`py-2 px-3 rounded-md transition-colors ${
+                mode === 'apps_script'
+                  ? 'bg-white text-[#133A7C] font-semibold shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Enlace 24/7 (Gratis)
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMode('google_oauth');
+                setErrorMsg(null);
+              }}
+              className={`py-2 px-3 rounded-md transition-colors ${
+                mode === 'google_oauth'
+                  ? 'bg-white text-[#133A7C] font-semibold shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Cuenta Google directa
+            </button>
+          </div>
+        </div>
+
+        <div className="p-6 space-y-4 max-h-[75vh] overflow-y-auto">
           {errorMsg && (
             <div className="p-3 rounded-lg border border-rose-200 bg-rose-50 text-xs text-rose-800">
               {errorMsg}
             </div>
           )}
 
-          {!hasToken || !googleUser ? (
-            <div className="space-y-4 text-center">
+          {statusMsg && (
+            <div className="p-3 rounded-lg border border-[#5B8C15]/30 bg-[#5B8C15]/10 text-xs text-[#3F6212]">
+              {statusMsg}
+            </div>
+          )}
+
+          {mode === 'apps_script' ? (
+            <div className="space-y-4">
+              <div className="bg-slate-50 border border-slate-200 rounded-lg p-3.5 space-y-1 font-mono text-xs text-slate-700">
+                <div>· Estudiantes en nómina: {preview.nominaRows.length - 1}</div>
+                <div>· Docentes y carga horaria: {preview.cargaRows.length - 1}</div>
+                <div>· Registros de comportamiento: {preview.califRows.length - 1}</div>
+                <div>· Resúmenes consolidados: {preview.consolidadoRows.length - 1}</div>
+              </div>
+
+              <form onSubmit={handleSaveAndTestAppsScript} className="space-y-2.5">
+                <label
+                  htmlFor="apps-script-url"
+                  className="block text-xs font-semibold text-slate-700"
+                >
+                  Enlace de Google Apps Script (Web App /exec)
+                </label>
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    id="apps-script-url"
+                    type="url"
+                    value={scriptUrlInput}
+                    onChange={(e) => setScriptUrlInput(e.target.value)}
+                    placeholder="https://script.google.com/macros/s/.../exec"
+                    className="flex-1 px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#133A7C]/30"
+                  />
+                  <button
+                    type="submit"
+                    disabled={isBusy}
+                    className="px-3.5 py-2 text-xs font-medium text-[#133A7C] bg-[#133A7C]/8 hover:bg-[#133A7C]/15 rounded-lg transition-colors whitespace-nowrap disabled:opacity-60"
+                  >
+                    {isBusy ? 'Probando...' : 'Probar y guardar'}
+                  </button>
+                </div>
+              </form>
+
+              <div className="flex items-center justify-between text-xs">
+                <button
+                  type="button"
+                  onClick={() => setShowGuide((v) => !v)}
+                  className="font-medium text-[#133A7C] hover:underline"
+                >
+                  {showGuide
+                    ? 'Ocultar guía de configuración'
+                    : 'Ver guía y código para Google Sheets'}
+                </button>
+                {linkedSheet?.url && (
+                  <a
+                    href={linkedSheet.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 font-medium text-[#4D7C0F] hover:underline"
+                  >
+                    <span>Abrir hoja</span>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </a>
+                )}
+              </div>
+
+              {showGuide && (
+                <div className="border border-slate-200 rounded-lg p-3.5 space-y-3 bg-slate-50/70">
+                  <ol className="text-xs text-slate-700 space-y-1.5 list-decimal pl-4 leading-relaxed">
+                    <li>
+                      Abre tu hoja de cálculo en Google Sheets y entra en{' '}
+                      <strong>Extensiones → Apps Script</strong>.
+                    </li>
+                    <li>
+                      Borra el contenido actual, pega el código y guarda el proyecto.
+                    </li>
+                    <li>
+                      Haz clic en <strong>Implementar → Nueva implementación → Aplicación web</strong>,
+                      elige <em>Ejecutar como: Yo</em> y <em>Quién tiene acceso: Cualquier usuario</em>.
+                    </li>
+                    <li>
+                      Copia la URL que termina en <code>/exec</code> y pégala arriba (o en{' '}
+                      <code>VITE_APPS_SCRIPT_URL</code> al publicar en Vercel/Netlify).
+                    </li>
+                  </ol>
+                  <button
+                    type="button"
+                    onClick={handleCopyCode}
+                    className="w-full py-2 px-3 text-xs font-medium text-slate-800 bg-white border border-slate-300 hover:bg-slate-100 rounded-lg inline-flex items-center justify-center gap-1.5 transition-colors"
+                  >
+                    {copiedCode ? (
+                      <>
+                        <Check className="w-3.5 h-3.5 text-[#5B8C15]" />
+                        <span>Código copiado al portapapeles</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3.5 h-3.5" />
+                        <span>Copiar código para Google Apps Script</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-200">
+                {activeScriptUrl ? (
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    onClick={handleLoadFromAppsScript}
+                    className="text-xs font-medium text-slate-600 hover:text-[#133A7C] underline"
+                  >
+                    Cargar desde Google Sheets
+                  </button>
+                ) : (
+                  <span />
+                )}
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    onClick={onClose}
+                    className="px-3.5 py-2 text-xs sm:text-sm font-medium text-slate-700 hover:bg-slate-100 rounded-lg"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isBusy || !activeScriptUrl}
+                    onClick={handleSyncAppsScript}
+                    className="px-4 py-2 text-xs sm:text-sm font-medium text-white bg-[#133A7C] hover:bg-[#0C2552] rounded-lg inline-flex items-center gap-1.5 disabled:opacity-50"
+                  >
+                    {isBusy ? (
+                      <RefreshCw className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <CheckCircle2 className="w-4 h-4" />
+                    )}
+                    <span>{isBusy ? 'Sincronizando...' : 'Sincronizar datos'}</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          ) : !hasToken || !googleUser ? (
+            <div className="space-y-4 text-center py-2">
               <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
                 Autoriza con la cuenta institucional de coordinación/tutoría para sincronizar el respaldo de todos los docentes.
               </p>
@@ -202,11 +494,11 @@ export const SyncDataModal: React.FC<SyncDataModalProps> = ({
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200">
-                {linkedSheet ? (
+                {linkedSheet && linkedSheet.id !== 'apps-script' ? (
                   <button
                     type="button"
                     disabled={isBusy}
-                    onClick={handleRestoreBackup}
+                    onClick={handleRestoreBackupOAuth}
                     className="text-xs font-medium text-slate-600 hover:text-[#133A7C] underline"
                   >
                     Cargar último respaldo
@@ -227,7 +519,7 @@ export const SyncDataModal: React.FC<SyncDataModalProps> = ({
                   <button
                     type="button"
                     disabled={isBusy}
-                    onClick={handleConfirmSync}
+                    onClick={handleConfirmSyncOAuth}
                     className="px-4 py-2 text-xs sm:text-sm font-medium text-white bg-[#133A7C] hover:bg-[#0C2552] rounded-lg inline-flex items-center gap-1.5 disabled:opacity-60"
                   >
                     {isBusy ? (

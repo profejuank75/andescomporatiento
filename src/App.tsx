@@ -15,6 +15,12 @@ import {
   Student,
   Trimester,
 } from './types';
+import {
+  getAppsScriptUrl,
+  loadStateFromAppsScript,
+  mergeEvaluationSheets,
+  syncStateToAppsScript,
+} from './services/appsScriptSync';
 import { getWorkspaceAccessToken, initGoogleAuth } from './services/googleAuth';
 import { autoSyncToInstitutionalSheet } from './services/googleSheets';
 import { TopBar } from './components/TopBar';
@@ -77,10 +83,39 @@ export default function App() {
   const [isSyncModalOpen, setIsSyncModalOpen] = useState(false);
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
 
-  // Load central state from server on mount
+  // Load central state from Google Apps Script (static hosting) or Express server on mount
   useEffect(() => {
+    const scriptUrl = getAppsScriptUrl();
+    if (scriptUrl) {
+      loadStateFromAppsScript(scriptUrl)
+        .then((data) => {
+          if (Array.isArray(data.students) && data.students.length > 0) {
+            setStudents(data.students);
+          }
+          if (Array.isArray(data.sheets) && data.sheets.length > 0) {
+            setSheets((prev) => mergeEvaluationSheets(prev, data.sheets));
+          }
+          if (data.spreadsheetUrl) {
+            setLinkedSheet({
+              id: 'apps-script',
+              name: data.spreadsheetName || 'Andes College - Google Sheets',
+              url: data.spreadsheetUrl,
+              lastSyncedAt: data.updatedAt,
+            });
+          }
+        })
+        .catch(() => {
+          // keep local/seed state silently
+        });
+      return;
+    }
+
     fetch('/api/state')
-      .then((res) => (res.ok ? res.json() : null))
+      .then((res) => {
+        const ct = res.headers.get('content-type') || '';
+        if (!res.ok || !ct.includes('application/json')) return null;
+        return res.json();
+      })
       .then((data) => {
         if (!data) return;
         if (Array.isArray(data.students) && data.students.length > 0) {
@@ -178,33 +213,40 @@ export default function App() {
     }, 4000);
   };
 
-  const handleAddStudent = (newStudent: Omit<Student, 'id'>) => {
-    const id = `est-${Date.now()}`;
-    const next = [...students, { ...newStudent, id }];
-    setStudents(next);
-    pushStateToServer(next, sheets, linkedSheet);
-  };
-
-  const handleUpdateStudent = (updated: Student) => {
-    const next = students.map((s) => (s.id === updated.id ? updated : s));
-    setStudents(next);
-    pushStateToServer(next, sheets, linkedSheet);
-  };
-
-  const handleDeleteStudent = (id: string) => {
-    const next = students.filter((s) => s.id !== id);
-    setStudents(next);
-    pushStateToServer(next, sheets, linkedSheet);
-  };
-
-  const trySilentGoogleSync = useCallback(
+  const trySilentRemoteSync = useCallback(
     async (nextStudents: Student[], nextSheets: EvaluationSheet[]) => {
+      const scriptUrl = getAppsScriptUrl();
+      if (scriptUrl) {
+        try {
+          const result = await syncStateToAppsScript(
+            scriptUrl,
+            nextStudents,
+            INITIAL_TEACHERS,
+            nextSheets
+          );
+          setSheets(result.mergedSheets);
+          if (result.spreadsheetUrl) {
+            const nextLinked: LinkedSpreadsheet = {
+              id: 'apps-script',
+              name: result.spreadsheetName || 'Andes College - Google Sheets',
+              url: result.spreadsheetUrl,
+              lastSyncedAt: result.updatedAt,
+            };
+            setLinkedSheet(nextLinked);
+            await pushStateToServer(nextStudents, result.mergedSheets, nextLinked);
+          }
+          return;
+        } catch {
+          // fallback to OAuth or central store if configured
+        }
+      }
+
       const token = getWorkspaceAccessToken();
       if (!token) return;
       try {
         const result = await autoSyncToInstitutionalSheet(
           token,
-          linkedSheet,
+          linkedSheet && linkedSheet.id !== 'apps-script' ? linkedSheet : null,
           nextStudents,
           INITIAL_TEACHERS,
           nextSheets
@@ -212,11 +254,33 @@ export default function App() {
         setLinkedSheet(result.linkedSheet);
         await pushStateToServer(nextStudents, nextSheets, result.linkedSheet);
       } catch {
-        // silent fallback: data is already safely saved in central store
+        // silent fallback: data is already safely saved
       }
     },
     [linkedSheet, pushStateToServer]
   );
+
+  const handleAddStudent = (newStudent: Omit<Student, 'id'>) => {
+    const id = `est-${Date.now()}`;
+    const next = [...students, { ...newStudent, id }];
+    setStudents(next);
+    pushStateToServer(next, sheets, linkedSheet);
+    void trySilentRemoteSync(next, sheets);
+  };
+
+  const handleUpdateStudent = (updated: Student) => {
+    const next = students.map((s) => (s.id === updated.id ? updated : s));
+    setStudents(next);
+    pushStateToServer(next, sheets, linkedSheet);
+    void trySilentRemoteSync(next, sheets);
+  };
+
+  const handleDeleteStudent = (id: string) => {
+    const next = students.filter((s) => s.id !== id);
+    setStudents(next);
+    pushStateToServer(next, sheets, linkedSheet);
+    void trySilentRemoteSync(next, sheets);
+  };
 
   const handleSaveSheet = (sheet: EvaluationSheet) => {
     const exists = sheets.some((s) => s.id === sheet.id);
@@ -225,7 +289,7 @@ export default function App() {
       : [...sheets, sheet];
     setSheets(next);
     pushStateToServer(students, next, linkedSheet);
-    void trySilentGoogleSync(students, next);
+    void trySilentRemoteSync(students, next);
   };
 
   const handleSwitchSession = (next: ActiveSession) => {
@@ -236,10 +300,10 @@ export default function App() {
   };
 
   // Calificación sync never shows Google Sign-In popup; always saves silently to central store
-  // (and pushes to Google Sheets automatically if Juan's session is active).
+  // / Google Apps Script (and pushes via OAuth if Juan's session is active).
   const handleCalificacionSyncClick = async () => {
     await pushStateToServer(students, sheets, linkedSheet);
-    await trySilentGoogleSync(students, sheets);
+    await trySilentRemoteSync(students, sheets);
     showNotice('Datos sincronizados');
   };
 
